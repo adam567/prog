@@ -8,7 +8,7 @@ Deployed at **adam567.github.io/prog** via GitHub Pages from the **adam567/prog*
 - **Live at https://ph3.azurewebsites.net** (personal Azure: subscription PH3, rg ph3-rg, Free F1 Linux plan ph3-plan, westus2, $20 budget ph3-20). The old GitHub Pages copy (adam567.github.io/prog) is the pre-sync version.
 - `index.html`: the whole PWA (HTML/CSS/JS). localStorage is the offline working copy; every change is pushed to the server (`Sync` object, last-write-wins per document).
 - `app.py`: Python stdlib server. Serves the static files, `GET /api/data`, `PUT /api/data/<key>` (Bearer sync key), keeps every write in a `history` table, and handles Strava OAuth + activity/heart-rate import. SQLite at `/home/data/ph3.db` (app setting `PH3_DB`).
-- Synced documents: `profile` (incl. `cardio` goals), `program` (incl. `ramp` ease-in weeks), `workouts`, `cardio`, `stravaGym`, `activeWorkout`.
+- Synced documents: `profile` (incl. `cardio` goals), `program` (incl. `ramp` ease-in weeks), `workouts`, `cardio`, `stravaGym`, `stravaAll` (every activity Strava pulls, raw; the Cardio page's "Show everything Strava pulled" list lets you mark each as lifting HR, a cardio type, or ignore), `activeWorkout`.
 - Secrets: `PH3_KEY` (1Password "PH3 sync key"); `STRAVA_CLIENT_ID` / `STRAVA_CLIENT_SECRET` once the Strava API app exists. App settings only.
 
 ## Deploy Process

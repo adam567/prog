@@ -360,7 +360,7 @@ if (location.hostname.endsWith('github.io')) location.replace('https://ph3.azure
 // ===================== STORAGE =====================
 // localStorage is the working copy (so the app works offline in the gym);
 // every change is pushed to the server, which is the copy that lasts.
-const SYNC_KEYS = ['profile', 'program', 'workouts', 'cardio', 'activeWorkout', 'stravaGym', 'pushups'];
+const SYNC_KEYS = ['profile', 'program', 'workouts', 'cardio', 'activeWorkout', 'stravaGym', 'stravaAll', 'pushups'];
 const Store = {
   get(k, def) {
     try { const v = localStorage.getItem('ph3_' + k); if (!v) return def; const p = JSON.parse(v); return p ?? def; }
@@ -377,6 +377,7 @@ const Store = {
       workouts: Store.get('workouts', []),
       cardio: Store.get('cardio', []),
       stravaGym: Store.get('stravaGym', []),
+      stravaAll: Store.get('stravaAll', []),
       activeWorkout: Store.get('activeWorkout', null),
       pushups: Store.get('pushups', []),
     };
@@ -3858,6 +3859,87 @@ const Strava = {
     if (/Ride/.test(s)) return 'bike';
     return 'other';
   },
+  // Every activity a pull has seen (raw, newest first), so you can choose what each one is.
+  all() { return Store.get('stravaAll', []); },
+  // What an activity counts as now: 'gym' (heart rate for a logged lift), 'ignore', or a
+  // cardio type. Whatever bucket it sits in is the answer; new ones get a default by sport.
+  kindOf(a, cardio, gym) {
+    const id = 's' + a.id;
+    const c = cardio.find(x => x.id === id);
+    if (c) return c.deleted ? 'ignore' : c.type;
+    if (gym.some(x => x.id === id)) return 'gym';
+    return STRAVA_GYM.includes(a.sport) ? 'gym' : this.sportType(a.sport);
+  },
+  // Put an activity in its bucket (and out of the others). Returns 'cardio'/'gym' when newly added.
+  place(a, kind, cardio, gym, retype) {
+    const id = 's' + a.id;
+    const base = {
+      date: a.start.slice(0, 10), time: a.start.slice(11, 16), name: a.name, sport: a.sport,
+      hr: a.avgHr ? Math.round(a.avgHr) : 0, maxHr: a.maxHr ? Math.round(a.maxHr) : 0, hist: a.hist || null,
+    };
+    const gi = gym.findIndex(x => x.id === id);
+    const ci = cardio.findIndex(x => x.id === id);
+    const c = ci >= 0 ? cardio[ci] : null;
+    if (kind === 'gym') {
+      if (c) cardio.splice(ci, 1);
+      const rec = { id, ...base, duration: Math.round(a.elapsed / 60), startUtc: a.startUtc, elapsed: a.elapsed };
+      if (gi >= 0) { Object.assign(gym[gi], rec); return null; }
+      gym.push(rec); return 'gym';
+    }
+    if (gi >= 0) gym.splice(gi, 1);
+    if (kind === 'ignore') {
+      // A tombstone, so the next pull leaves it ignored.
+      const t = { id, source: 'strava', deleted: true, date: base.date };
+      if (c) cardio[ci] = t; else cardio.push(t);
+      return null;
+    }
+    if (c && !c.deleted) {
+      // Refresh Strava's numbers; keep anything you changed (type, notes, speed…).
+      Object.assign(c, { name: base.name, hr: base.hr, maxHr: base.maxHr, hist: base.hist || c.hist });
+      if (retype) c.type = kind;
+      return null;
+    }
+    const rec = {
+      id, source: 'strava', stravaId: a.id, ...base, type: kind,
+      duration: Math.round(a.moving / 60), distance: +(a.distance / 1609.344).toFixed(2), notes: '',
+    };
+    if (c) cardio[ci] = rec; else cardio.push(rec);
+    return 'cardio';
+  },
+  saveBuckets(cardio, gym) {
+    Cardio.sortAndSave(cardio);
+    gym.sort((a, b) => b.date.localeCompare(a.date));
+    Store.set('stravaGym', gym);
+  },
+  classify(id, kind) {
+    const a = this.all().find(x => x.id === id);
+    if (!a) return;
+    const cardio = Store.get('cardio', []), gym = Store.get('stravaGym', []);
+    this.place(a, kind, cardio, gym, true);
+    this.saveBuckets(cardio, gym);
+    Cardio.render();
+    if (Nav.current === 'home') Home.render();
+  },
+  toggleAll() { this.showAll = !this.showAll; this.renderCard(); },
+  allHtml() {
+    const all = this.all();
+    if (!all.length) return '<div class="text-sm text-dim mt-8">Nothing yet. Pull from Strava to fill this list.</div>';
+    const cardio = Store.get('cardio', []), gym = Store.get('stravaGym', []);
+    const opts = [['gym', 'Lifting (HR only)'], ...Object.entries(CARDIO_TYPES).map(([k, t]) => [k, 'Cardio: ' + t.label]), ['ignore', 'Ignore']];
+    return all.map(a => {
+      const kind = this.kindOf(a, cardio, gym);
+      const when = parseLocal(a.start.slice(0, 10)).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) + ' ' + a.start.slice(11, 16);
+      const bits = [when, esc(a.sport || '?'), Math.round(a.elapsed / 60) + ' min'];
+      if (a.distance) bits.push((a.distance / 1609.344).toFixed(2) + ' mi');
+      if (a.avgHr) bits.push('avg ' + Math.round(a.avgHr) + ' bpm');
+      return `<div style="padding:10px 0;border-top:1px solid var(--surface3)">
+        <div style="font-weight:600">${esc(a.name || '(untitled)')}</div>
+        <div class="text-sm text-dim">${bits.join(' · ')}</div>
+        <select class="mt-8" style="font-size:.95rem;padding:6px 10px" onchange="Strava.classify(${a.id}, this.value)">
+          ${opts.map(([k, l]) => `<option value="${k}"${k === kind ? ' selected' : ''}>${esc(l)}</option>`).join('')}
+        </select></div>`;
+    }).join('');
+  },
   async pull() {
     if (this.busy) return;
     this.busy = true; this.msg = 'Pulling from Strava…'; this.renderCard();
@@ -3871,35 +3953,18 @@ const Strava = {
       if (!r.ok || j.error) throw new Error(j.error || 'Strava sync failed');
       const cardio = Store.get('cardio', []);
       const gym = Store.get('stravaGym', []);
+      const all = this.all();
       let added = 0, gymAdded = 0;
       for (const a of j.activities) {
-        const id = 's' + a.id;
-        const base = {
-          date: a.start.slice(0, 10), time: a.start.slice(11, 16), name: a.name, sport: a.sport,
-          hr: a.avgHr ? Math.round(a.avgHr) : 0, maxHr: a.maxHr ? Math.round(a.maxHr) : 0, hist: a.hist || null,
-        };
-        if (STRAVA_GYM.includes(a.sport)) {
-          const g = gym.find(x => x.id === id);
-          const rec = { id, ...base, duration: Math.round(a.elapsed / 60), startUtc: a.startUtc, elapsed: a.elapsed };
-          if (g) Object.assign(g, rec); else { gym.push(rec); gymAdded++; }
-          continue;
-        }
-        const c = cardio.find(x => x.id === id);
-        if (c) {
-          if (c.deleted) continue;
-          // Refresh Strava's numbers; keep anything you changed (type, notes, speed…).
-          Object.assign(c, { name: base.name, hr: base.hr, maxHr: base.maxHr, hist: base.hist || c.hist });
-        } else {
-          cardio.push({
-            id, source: 'strava', stravaId: a.id, ...base, type: this.sportType(a.sport),
-            duration: Math.round(a.moving / 60), distance: +(a.distance / 1609.344).toFixed(2), notes: '',
-          });
-          added++;
-        }
+        const i = all.findIndex(x => x.id === a.id);
+        if (i >= 0) all[i] = a; else all.push(a);
+        const r = this.place(a, this.kindOf(a, cardio, gym), cardio, gym);
+        if (r === 'cardio') added++;
+        if (r === 'gym') gymAdded++;
       }
-      Cardio.sortAndSave(cardio);
-      gym.sort((a, b) => b.date.localeCompare(a.date));
-      Store.set('stravaGym', gym);
+      all.sort((a, b) => (b.start || '').localeCompare(a.start || ''));
+      Store.set('stravaAll', all.slice(0, 300));
+      this.saveBuckets(cardio, gym);
       profile.stravaLast = Date.now();
       Store.set('profile', profile);
       this.msg = `Imported ${added} new session${added === 1 ? '' : 's'}${gymAdded ? ` and ${gymAdded} gym workout${gymAdded === 1 ? '' : 's'}` : ''}.` +
@@ -3919,7 +3984,9 @@ const Strava = {
       ? `<div class="row" style="justify-content:space-between"><span class="text-sm"><span class="chip chip-strava" style="margin:0">Strava</span> ${esc(s.athlete || 'connected')}</span>
            </div>
          <button class="btn btn-primary mt-8" ${this.busy ? 'disabled' : ''} onclick="Strava.pull()">${this.busy ? 'Pulling…' : 'Pull from Strava'}</button>
-         ${this.msg ? `<div class="text-sm text-dim mt-8">${esc(this.msg)}</div>` : ''}`
+         ${this.msg ? `<div class="text-sm text-dim mt-8">${esc(this.msg)}</div>` : ''}
+         <button class="btn btn-outline btn-sm mt-8" style="width:100%" onclick="Strava.toggleAll()">${this.showAll ? 'Hide' : 'Show'} everything Strava pulled (${this.all().length})</button>
+         ${this.showAll ? this.allHtml() : ''}`
       : `<button class="btn btn-outline btn-sm" onclick="Strava.connect()">Connect Strava</button>`;
   },
 };
@@ -4146,6 +4213,7 @@ const Settings = {
         if (data.workouts) Store.set('workouts', data.workouts);
         if (data.cardio) Store.set('cardio', data.cardio);
         if (data.stravaGym) Store.set('stravaGym', data.stravaGym);
+        if (data.stravaAll) Store.set('stravaAll', data.stravaAll);
         if (data.pushups) Store.set('pushups', data.pushups);
         toast('Data imported');
         Nav.go('home');
@@ -4161,6 +4229,7 @@ const Settings = {
       Store.set('workouts', []);
       Store.set('cardio', []);
       Store.set('stravaGym', []);
+      Store.set('stravaAll', []);
       Store.set('activeWorkout', null);
       toast('History cleared');
       Nav.go('home');
@@ -4184,6 +4253,7 @@ const Settings = {
       Store.set('workouts', []);
       Store.set('cardio', []);
       Store.set('stravaGym', []);
+      Store.set('stravaAll', []);
       Store.set('activeWorkout', null);
       Sync.syncNow().finally(() => location.reload());
     }
