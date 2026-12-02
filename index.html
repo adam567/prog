@@ -99,6 +99,8 @@ input:focus,select:focus{outline:none;border-color:var(--primary)}
 #reps-sheet .chips{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0}
 #reps-sheet .chips button{padding:14px 0;font-size:1.2rem;font-weight:700;border-radius:10px;border:1px solid var(--surface3);background:var(--surface2);color:var(--dim)}
 #reps-sheet .chips button.in{color:var(--text);border-color:var(--primary)}
+#reps-sheet .chips.b2b button{padding:8px 0;font-size:1rem}
+#reps-sheet .chips.b2b button.in{background:var(--primary);color:#fff}
 #reps-sheet input{font-size:1.1rem;padding:10px}
 #page-workout{padding-bottom:90px}
 .amrap-badge{background:var(--warning);color:#000;padding:1px 6px;border-radius:4px;font-size:.65rem;font-weight:700;margin-left:4px}
@@ -2311,6 +2313,9 @@ const Workout = {
     const next = ex.sets.findIndex((x, i) => i > si && !x.done);
     const next2 = next < 0 ? -1 : ex.sets.findIndex((x, i) => i > next && !x.done);
     if (yd) return this.askLaps(ei, si, next, next2);
+    // Every unfinished set after this one: any of them may have been done in the same go.
+    const later = ex.sets.map((x, i) => i).filter(i => i > si && !ex.sets[i].done && !ex.sets[i].isWarmup);
+    let group = 1;
     const chips = [];
     // Some exercises have their own one-tap range (pushups: never fewer than 8).
     const fixed = REP_CHIPS[ex.name];
@@ -2329,7 +2334,7 @@ const Workout = {
     el.innerHTML = `<div class="panel">
       <div style="font-weight:700;font-size:1.1rem">${esc(this.setName(ei, si))}: ${yd ? 'yards per side?' : 'how many reps?'}</div>
       <div class="text-dim text-sm mt-8">${s.actualWeight > 0 ? s.actualWeight + ' lb · ' : ''}goal ${esc(String(s.goalReps))}${s.tut ? ' · ' + s.tut + 's' : ''}</div>
-      ${next >= 0 ? `<label class="text-sm mt-8" style="display:flex;align-items:center;gap:8px"><input type="checkbox" class="b2b" style="width:22px;height:22px"> That was 2 sets back-to-back (logs ${esc(this.setName(ei, next))} too, splitting the time)</label>` : ''}
+      ${later.length ? `<div class="text-sm mt-8">Sets in one go (splits the time):</div><div class="chips b2b" style="grid-template-columns:repeat(${later.length + 1},1fr);margin-bottom:4px">${[1, ...later.map((_, j) => j + 2)].map(n => `<button class="${n === 1 ? 'in' : ''}" data-g="${n}">${n}</button>`).join('')}</div>` : ''}
       <div class="chips">${chips.map(n => `<button class="${n === lastReps ? 'in' : (!lastReps && n >= lo && n <= hi ? 'in' : '')}" ${n === lastReps ? 'style="background:var(--primary);color:#fff"' : ''} data-n="${n}">${n}</button>`).join('')}</div>
       ${lastReps ? `<div class="text-sm text-dim" style="margin-top:-6px;margin-bottom:10px">Last set: ${lastReps}</div>` : ''}
       <div class="row gap-8"><input type="number" inputmode="numeric" placeholder="Other" class="flex-1 other"><button class="btn btn-sm btn-success" style="width:auto">Save${dflt ? ' ' + dflt : ''}</button></div>
@@ -2339,21 +2344,27 @@ const Workout = {
       setTimeout(() => this.scrollToPairNext(ei), 50);
       const val = yd ? `${n} yd/side` : n;
       s.actualReps = val;
-      const b2b = el.querySelector('.b2b');
-      if (b2b && b2b.checked && next >= 0) {
-        // One continuous effort covering two sets: each set gets half the window.
-        const t = ex.sets[next];
-        t.actualReps = val; t.actualWeight = s.actualWeight; t.done = true; t.backToBack = true;
-        if (s.startedAt && s.endedAt) {
-          const mid = Math.round((s.startedAt + s.endedAt) / 2);
-          t.startedAt = mid; t.endedAt = s.endedAt; s.endedAt = mid;
-          s.tut = Math.round((mid - s.startedAt) / 1000); t.tut = Math.round((t.endedAt - mid) / 1000);
-          if (s.estimated) t.estimated = true;
-        }
+      if (group > 1) {
+        // One continuous effort covering several sets: each gets an equal slice of the window.
+        const idx = [si, ...later.slice(0, group - 1)], t0 = s.startedAt, t1 = s.endedAt;
+        idx.forEach((k, j) => {
+          const t = ex.sets[k];
+          t.actualReps = val; t.actualWeight = s.actualWeight; t.done = true;
+          if (j) t.backToBack = true;
+          if (t0 && t1) {
+            t.startedAt = Math.round(t0 + (t1 - t0) * j / group); t.endedAt = Math.round(t0 + (t1 - t0) * (j + 1) / group);
+            t.tut = Math.round((t.endedAt - t.startedAt) / 1000);
+            if (s.estimated) t.estimated = true;
+          }
+        });
       }
       this.save(); el.remove(); this.render();
     };
-    el.querySelectorAll('.chips button').forEach(b => b.onclick = () => done(b.dataset.n));
+    el.querySelectorAll('.chips.b2b button').forEach(b => b.onclick = () => {
+      group = +b.dataset.g;
+      el.querySelectorAll('.chips.b2b button').forEach(x => x.classList.toggle('in', x === b));
+    });
+    el.querySelectorAll('.chips:not(.b2b) button').forEach(b => b.onclick = () => done(b.dataset.n));
     const inp = el.querySelector('input.other');
     const save = () => {
       if (inp.value) return done(inp.value);
