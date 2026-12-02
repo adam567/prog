@@ -33,7 +33,13 @@ STRAVA_SECRET = os.environ.get("STRAVA_CLIENT_SECRET", "")
 PORT = int(os.environ.get("PORT", "8000"))
 MAX_BODY = 5 * 1024 * 1024
 KEY_RE = re.compile(r"^[A-Za-z]{1,32}$")
-NO_HISTORY = {"activeWorkout"}  # changes every set; not worth versioning
+# The in-progress workout changes every set, so it isn't versioned on every
+# write. Instead it is snapshotted (see snapshot_active): at most once a
+# minute, and always just before it is replaced by another workout or cleared,
+# so an accidental wipe mid-workout can be recovered from Settings.
+NO_HISTORY = {"activeWorkout"}
+SNAPSHOT_EVERY_MS = 60 * 1000
+SNAPSHOT_KEEP_MS = 30 * 86400 * 1000
 
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -81,6 +87,47 @@ def meta_get(k):
 def meta_set(k, v):
     with _db_lock, db() as c:
         c.execute("INSERT OR REPLACE INTO meta(k,v) VALUES(?,?)", (k, json.dumps(v)))
+
+
+def _done_sets(w):
+    return sum(1 for e in (w or {}).get("exercises") or [] for st in e.get("sets") or [] if st.get("done"))
+
+
+def snapshot_active(c, cur, new_value, now):
+    """Keep recoverable copies of the in-progress workout. Called inside the
+    PUT transaction with the stored row (cur) and the incoming value."""
+    if not isinstance(new_value, dict):
+        new_value = None
+    old = json.loads(cur["value"]) if cur else None
+    if not isinstance(old, dict):
+        old = None
+    if old and _done_sets(old) and (not new_value or new_value.get("startTime") != old.get("startTime")):
+        # About to be cleared or replaced by a different workout: keep the old one.
+        c.execute("INSERT INTO history(key,value,updated,received) VALUES(?,?,?,?)",
+                  ("activeWorkout", cur["value"], cur["updated"], now))
+    if new_value and _done_sets(new_value):
+        last = c.execute("SELECT MAX(received) m FROM history WHERE key='activeWorkout'").fetchone()["m"] or 0
+        if now - last >= SNAPSHOT_EVERY_MS:
+            c.execute("INSERT INTO history(key,value,updated,received) VALUES(?,?,?,?)",
+                      ("activeWorkout", json.dumps(new_value), int(new_value.get("lastActivity") or now), now))
+    c.execute("DELETE FROM history WHERE key='activeWorkout' AND received<?", (now - SNAPSHOT_KEEP_MS,))
+
+
+def active_snapshots(since):
+    """Newest snapshot of each in-progress workout since `since` (ms), newest first."""
+    with db() as c:
+        rows = c.execute("SELECT id,value,received FROM history WHERE key='activeWorkout' AND received>=? "
+                         "ORDER BY received DESC", (since,)).fetchall()
+    out, seen = [], set()
+    for r in rows:
+        w = json.loads(r["value"])
+        st = w.get("startTime")
+        if st in seen:
+            continue
+        seen.add(st)
+        out.append({"id": r["id"], "saved": r["received"], "startTime": st, "dayLabel": w.get("dayLabel"),
+                    "dayName": w.get("dayName"), "doneSets": _done_sets(w), "value": w})
+    return out
 
 
 # ---------------------------------------------------------------- Strava
@@ -270,6 +317,10 @@ class Handler(BaseHTTPRequestHandler):
             with db() as c:
                 rows = c.execute("SELECT key,value,updated FROM docs").fetchall()
             return self._send(200, {r["key"]: {"value": json.loads(r["value"]), "updated": r["updated"]} for r in rows})
+        if path == "/api/active-snapshots":
+            q = urllib.parse.parse_qs(qs)
+            since = int((q.get("since") or ["0"])[0] or 0) if (q.get("since") or ["0"])[0].isdigit() else 0
+            return self._send(200, active_snapshots(since or int(time.time() * 1000) - 3 * 86400 * 1000))
         if path.startswith("/api/strava/terrain/"):
             act = path.rsplit("/", 1)[1]
             if not act.isdigit():
@@ -316,7 +367,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"error": "bad body"})
         now = int(time.time() * 1000)
         with _db_lock, db() as c:
-            cur = c.execute("SELECT updated FROM docs WHERE key=?", (key,)).fetchone()
+            cur = c.execute("SELECT value,updated FROM docs WHERE key=?", (key,)).fetchone()
+            if key == "activeWorkout" and not (cur and cur["updated"] > updated):
+                snapshot_active(c, cur, body["value"], now)
             if key not in NO_HISTORY:
                 c.execute("INSERT INTO history(key,value,updated,received) VALUES(?,?,?,?)",
                           (key, value, updated, now))

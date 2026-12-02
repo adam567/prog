@@ -324,6 +324,8 @@ input:focus,select:focus{outline:none;border-color:var(--primary)}
       <input type="file" id="import-file" accept=".json" style="display:none" onchange="Settings.importData(this)">
     </div>
     <button class="btn btn-outline btn-sm mt-8" onclick="Settings.newProgram()">Restart Program (keep history)</button>
+    <button class="btn btn-outline btn-sm mt-8" onclick="Settings.recover()">Recover an Unfinished Workout</button>
+    <div id="recover-list"></div>
     <button class="btn btn-outline btn-sm mt-8" onclick="Settings.clearHistory()">Clear Workout History</button>
     <button class="btn btn-danger btn-sm mt-8" onclick="Settings.resetAll()">Reset Everything</button>
   </div>
@@ -1880,7 +1882,44 @@ const Guard = {
 const Workout = {
   data: null, // { dayNum, exercises: [...], startTime }
 
-  start(opts = {}) {
+  // The workout in progress on the server, if it has any sets done. This copy
+  // of the app may not have it (another browser, or reopened before sync).
+  async serverActive() {
+    try {
+      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 6000);
+      const r = await fetch('/api/data', { signal: ctl.signal }); clearTimeout(t);
+      if (!r.ok) return null;
+      const v = ((await r.json()).activeWorkout || {}).value;
+      return v && (v.exercises || []).some(e => (e.sets || []).some(x => x.done)) ? v : null;
+    } catch { return null; } // offline: nothing to compare against
+  },
+  // Pick a saved in-progress workout back up where it left off.
+  resumeFrom(v) {
+    v.activeSet = null; v.emom = null; delete v.pausedAt;
+    this.clearActiveTimers(); this.activeSet = null; this.emom = null;
+    Store.set('activeWorkout', v);
+    App.init();
+  },
+
+  async start(opts = {}) {
+    // Never build a new workout over one in progress: go back to it instead.
+    if (Store.get('activeWorkout', null)) { App.init(); toast('Back to your workout in progress'); return; }
+    if (this.starting) return;
+    this.starting = true;
+    const srv = await this.serverActive();
+    this.starting = false;
+    if (Store.get('activeWorkout', null)) { App.init(); return; } // sync brought it in meanwhile
+    if (srv) {
+      const n = srv.exercises.reduce((k, e) => k + (e.sets || []).filter(x => x.done).length, 0);
+      const at = new Date(srv.startTime).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      const ans = await Ask.open(`${Ask.head(`Day ${srv.dayLabel} is still in progress`, `Started ${at}, ${n} set${n === 1 ? '' : 's'} done. Pick up where you left off?`)}
+        <button class="btn btn-success mt-16 ok">Resume it</button>
+        <button class="btn btn-sm btn-outline mt-8 no">Start a new one</button>`,
+        (el, close, tap) => { tap('.ok', () => close(true)); tap('.no', () => close(false)); });
+      if (ans === null) return; // tapped outside: do nothing
+      if (ans) { this.resumeFrom(srv); toast('Workout resumed'); return; }
+      // Starting fresh: the server keeps a copy of that one (Settings > Recover).
+    }
     const prog = Store.get('program', {});
     const dayNum = prog.currentDay || 0;
     const { block, weekInBlock, dayInWeek, absWeek } = getBlockAndWeek(dayNum);
@@ -4233,6 +4272,33 @@ const Settings = {
       }
     };
     reader.readAsText(file);
+  },
+
+  // The server snapshots the in-progress workout about once a minute and just
+  // before it is replaced or cleared; list the last few days' to restore one.
+  async recover() {
+    const el = document.getElementById('recover-list');
+    el.innerHTML = '<div class="text-sm text-dim mt-8">Loading…</div>';
+    try {
+      const r = await Sync.api('GET', '/api/active-snapshots');
+      if (!r.ok) throw new Error('Server error ' + r.status);
+      this.snapshots = await r.json();
+    } catch (e) { el.innerHTML = `<div class="text-sm mt-8" style="color:var(--danger)">Couldn't reach the server (${esc(e.message)}).</div>`; return; }
+    if (!this.snapshots.length) { el.innerHTML = '<div class="text-sm text-dim mt-8">No unfinished workouts saved in the last 3 days.</div>'; return; }
+    const t = ms => new Date(ms).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+    const saved = new Set(Store.get('workouts', []).map(w => w.startedAt));
+    el.innerHTML = this.snapshots.map((x, i) => `<div class="row mt-8" style="align-items:center;gap:8px">
+      <div class="flex-1 text-sm"><b>Day ${esc(String(x.dayLabel || '?'))}</b> started ${t(x.startTime)}<br><span class="text-dim">${x.doneSets} set${x.doneSets === 1 ? '' : 's'} done · saved ${t(x.saved)}${saved.has(x.startTime) ? ' · already in your history' : ''}</span></div>
+      <button class="btn-xs btn-outline" onclick="Settings.restoreSnapshot(${i})">Restore</button></div>`).join('');
+  },
+  async restoreSnapshot(i) {
+    const x = (this.snapshots || [])[i];
+    if (!x) return;
+    const cur = Store.get('activeWorkout', null);
+    const msg = cur ? 'The workout in progress now will be replaced (the server keeps a copy of it too).' : 'It opens where you left off.';
+    if (!(await Ask.confirm(`Restore Day ${x.dayLabel} with ${x.doneSets} sets done?`, msg, { ok: 'Restore' }))) return;
+    Workout.resumeFrom(x.value);
+    toast('Workout restored');
   },
 
   async clearHistory() {
