@@ -908,6 +908,7 @@ const Timer = {
     this.lastNudge = -1;
     this.periodStart = Date.now();
     this.updateUI();
+    this.keepAwake();
     if (this.interval) clearInterval(this.interval);
     this.interval = setInterval(() => {
       // Wall-clock based: if the phone sleeps, the rest still counts.
@@ -929,8 +930,13 @@ const Timer = {
   },
 
   wakeLock: null,
+  // The screen must stay on through a set: a sleeping phone never sees the
+  // Bluetooth clicker's press, so "stop" would do nothing. Safe to call often.
   async keepAwake() {
-    try { if ('wakeLock' in navigator && !this.wakeLock) { this.wakeLock = await navigator.wakeLock.request('screen'); this.wakeLock.addEventListener('release', () => { this.wakeLock = null; }); } } catch {}
+    if (!('wakeLock' in navigator) || this.wakeLock || this.wakePending || document.visibilityState !== 'visible') return;
+    this.wakePending = true;
+    try { this.wakeLock = await navigator.wakeLock.request('screen'); this.wakeLock.addEventListener('release', () => { this.wakeLock = null; }); } catch {}
+    this.wakePending = false;
   },
   releaseAwake() { try { if (this.wakeLock) this.wakeLock.release(); } catch {} this.wakeLock = null; },
 
@@ -1041,6 +1047,7 @@ const Nav = {
     if (page === 'history') History.render();
     if (page === 'settings') Settings.render();
     if (page !== 'workout') Timer.stop();
+    else if (typeof Workout !== 'undefined' && Workout.data && !Workout.data.pausedAt) Timer.keepAwake();
   }
 };
 
@@ -2472,6 +2479,7 @@ const Workout = {
     if (a.tick) clearInterval(a.tick);
     a.tick = setInterval(() => {
       if (this.activeSet !== a) { clearInterval(a.tick); return; }
+      Timer.keepAwake(); // re-take the screen lock if anything dropped it mid-set
       if (!a.startTime && Date.now() - a.tapAt >= this.COUNTDOWN * 1000) {
         a.startTime = a.tapAt + this.COUNTDOWN * 1000;
         Timer.start('working');
@@ -2635,6 +2643,7 @@ const Workout = {
   stepEmom() {
     const e = this.emom;
     if (!e || !this.data) { clearInterval(this.emomTick); return; }
+    Timer.keepAwake();
     const ex = this.data.exercises[e.ei];
     if (!ex) { this.endEmom(); return; }
     const k = this.emomRound(), N = e.order.length, ms = e.every * 1000;
@@ -4613,7 +4622,7 @@ const App = {
   }
 };
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && Timer.state !== 'idle') Timer.keepAwake();
+  if (document.visibilityState === 'visible' && (Timer.state !== 'idle' || (Workout.data && !Workout.data.pausedAt && Nav.current === 'workout'))) Timer.keepAwake();
   if (document.visibilityState === 'visible' && Workout.data) Guard.check(true);
 });
 
