@@ -74,7 +74,8 @@ input:focus,select:focus{outline:none;border-color:var(--primary)}
 .ex-body{padding:0 12px 14px}
 .set-row{display:flex;align-items:center;gap:4px;padding:8px 0;border-bottom:1px solid var(--surface2)}
 .set-row:last-child{border:none}
-.set-label{width:36px;font-size:.85rem;color:var(--dim);flex-shrink:0}
+.set-label{width:50px;font-size:.85rem;color:var(--dim);flex-shrink:0}
+.set-del{width:24px;height:32px;margin-left:-4px;flex-shrink:0;font-size:.8rem;color:var(--dim);background:var(--surface2);border:none;border-radius:6px;cursor:pointer;padding:0;line-height:1}
 .set-goal{font-size:.8rem;color:var(--dim);width:36px;flex-shrink:0;line-height:1.1}
 .set-actual{display:flex;align-items:center;gap:2px;flex:1;min-width:0}
 .set-actual input{width:44px;padding:6px 1px;text-align:center;font-size:1rem}
@@ -86,7 +87,7 @@ input:focus,select:focus{outline:none;border-color:var(--primary)}
 .set-check.timing{background:var(--accent);border-color:var(--accent);color:#fff;font-size:1.4rem;font-weight:700}
 .set-tut{font-size:.8rem;color:var(--dim);text-align:center;width:54px;flex-shrink:0}
 .set-check.locked{opacity:.3}
-@media (max-width:390px){.set-actual input{width:38px}.adj{width:24px}.set-check{width:48px;height:48px}.set-tut{width:48px}.set-goal{width:30px}.set-label{width:32px}}
+@media (max-width:390px){.set-actual input{width:38px}.adj{width:24px}.set-check{width:48px;height:48px}.set-tut{width:48px}.set-goal{width:30px}.set-label{width:46px}}
 .set-note{font-size:.7rem;color:var(--dim);margin:-4px 0 6px 40px}
 #set-bar{position:fixed;left:12px;right:12px;bottom:76px;z-index:300;border:none;border-radius:14px;padding:16px;font-size:1.15rem;font-weight:700;color:#fff;background:var(--accent);box-shadow:0 4px 20px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer}
 #set-bar.countdown{background:var(--warning);color:#000}
@@ -2075,7 +2076,7 @@ const Workout = {
         const isNext = upNext && upNext.ei === ei && upNext.si === si;
         html += `<div class="set-row" id="set-${ei}-${si}"${isNext ? ' style="background:rgba(247,37,133,.08);border-radius:8px"' : ''}>
           <div class="set-label" style="display:flex;align-items:center;gap:2px">
-            ${ex.sets.length > 1 ? `<button style="font-size:.6rem;color:var(--dim);background:none;border:none;cursor:pointer;padding:0;line-height:1" onclick="Workout.deleteSet(${ei},${si})">✕</button>` : ''}
+            <button class="set-del" aria-label="Delete set" onclick="Workout.deleteSet(${ei},${si})">✕</button>
             ${s.isAmrap ? `<span class="amrap-badge">AMRAP</span>` : `<span style="${s.isWarmup ? 'color:var(--dim)' : s.isBackoff ? 'color:var(--accent)' : s.isExtra ? 'color:var(--success)' : ''}">${lbl}</span>`}
           </div>
           <div class="set-goal">${ex.name === 'Pullups' ? `${({ none: 'No band', green: 'Green', black: 'Black', both: 'Both' })[s.band || ex.band || 'none']}<br>${s.goalReps}` : s.goalWeight > 0 ? s.goalWeight + ' × ' + s.goalReps : ex.inputType === 'timed' ? (s.done && s.tut ? fmtTime(s.tut) : s.goalReps) : s.goalReps + ' reps'}</div>
@@ -2798,16 +2799,24 @@ const Workout = {
     this.render();
   },
 
+  // Drop one set row (doing fewer than planned). Undo for 8 s; the last
+  // set of an exercise goes through the delete-exercise confirm instead.
   deleteSet(ei, si) {
     const ex = this.data.exercises[ei];
-    if (ex.sets.length <= 1) return;
-    if (this.activeSet && this.activeSet.ei === ei && this.activeSet.si === si) {
-      this.clearActiveTimers();
-      this.activeSet = null;
-    }
-    ex.sets.splice(si, 1);
+    if (ex.sets.length <= 1) return this.removeExercise(ei);
+    if (this.activeSet && this.activeSet.ei === ei && this.activeSet.si === si) return toast('Stop the running set first.');
+    if (this.emom && this.emom.ei === ei) return toast('Stop the EMOM first.');
+    const [gone] = ex.sets.splice(si, 1);
+    if (this.activeSet && this.activeSet.ei === ei && this.activeSet.si > si) this.activeSet.si--;
     this.save();
     this.render();
+    toast(`${esc(ex.name)} · set deleted${gone.done ? ' (it was logged)' : ''}.`, 'Undo', () => {
+      if (!this.data || this.data.exercises[ei] !== ex) return;
+      ex.sets.splice(Math.min(si, ex.sets.length), 0, gone);
+      if (this.activeSet && this.activeSet.ei === ei && this.activeSet.si >= si) this.activeSet.si++;
+      this.save();
+      this.render();
+    });
   },
 
   async skipExercise(ei) {
