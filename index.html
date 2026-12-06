@@ -1571,28 +1571,47 @@ const Planner = {
   },
 
   // Full exercise-by-exercise list for the Home "Preview" toggle.
+  // Next workout, laid out like the workout screen (same cards and set
+  // rows) but read-only: no play buttons, inputs or delete controls.
   previewHtml(plan) {
     const exs = this.applyPreviousWeights(plan.exercises);
-    const lb = (w, ex) => w ? `${w} lb` : ex.name === 'Pullups'
-      ? (ex.band && ex.band !== 'none' ? `${bodyweight() - bandAssist(ex.band)} lb` : `BW ${bodyweight()}`) : 'BW';
-    return `<div class="mt-8" style="border-top:1px solid var(--surface2);padding-top:8px">` + exs.map(ex => {
-      const work = ex.sets.filter(s => !s.isWarmup);
-      const warm = ex.sets.filter(s => s.isWarmup);
-      const extra = work.filter(s => s.isExtra).length;
-      const s0 = work[0] || {};
-      const detail = [];
-      if (warm.length) detail.push('warm-up ' + warm.map(s => `${s.goalWeight}×${s.goalReps}`).join(', '));
-      if (extra) detail.push(`incl. +${extra} extra`);
-      if (work.some(s => s.isAmrap)) detail.push('last set AMRAP');
-      if (ex.rir != null) detail.push(`${ex.rir} RIR`);
-      if (ex.note) detail.push(ex.note);
-      if (ex.band && ex.band !== 'none') detail.push(`${ex.band === 'both' ? 'green + black' : ex.band} band (last time)`);
-      if (ex.cutForTime) detail.push('<span style="color:var(--warning)">cut for time</span>');
-      return `<div class="mb-8" style="${ex.cutForTime ? 'opacity:.55' : ''}">
-        <div class="row"><span style="flex:1">${ex.name}</span><span style="font-weight:700">${lb(s0.goalWeight, ex)}</span><span class="text-dim" style="min-width:70px;text-align:right;white-space:nowrap;padding-left:8px">${new Set(work.map(s => s.goalReps)).size > 1 ? work.map(s => s.goalReps).join('/') : `${work.length}×${s0.goalReps}`}</span></div>
-        ${detail.length ? `<div class="text-sm text-dim">${detail.join(' · ')}</div>` : ''}
-      </div>`;
-    }).join('') + `</div>`;
+    const amrapDay = exs.some(e => !e.cutForTime && e.sets.some(s => s.isAmrap));
+    let html = `<div class="mt-8">`;
+    if (amrapDay) html += `<div class="text-sm mb-8" style="color:var(--warning)"><span class="badge badge-amber">AMRAP test day</span> Last working set of each main lift is a rep-out (amber rows).</div>`;
+    exs.forEach((ex, ei) => {
+      const mate = ex.pair ? exs.findIndex((x, i) => i !== ei && x.pair === ex.pair) : -1;
+      html += `<div class="ex-card" style="border:1px solid var(--surface2);${mate >= 0 ? 'border-left:3px solid var(--accent);' : ''}${ex.cutForTime ? 'opacity:.55;' : ''}">
+        ${mate >= 0 ? `<div class="text-sm" style="color:var(--accent);padding:6px 12px 0">⇄ Superset with ${esc(exs[mate].name)}: alternate sets</div>` : ''}
+        <div class="ex-header" style="cursor:default">
+          <div>
+            <span class="name">${esc(ex.name)}</span>
+            ${ex.isMain && ex.pct ? `<span class="text-dim text-sm"> (${Math.round(ex.pct * 100)}%)</span>` : ''}
+            ${ex.rir != null ? `<span class="text-dim text-sm"> ${ex.rir} RIR</span>` : ''}
+            ${ex.note ? `<span class="text-dim text-sm"> — ${esc(ex.note)}</span>` : ''}
+          </div>
+          <span class="text-dim text-sm" style="flex-shrink:0;padding-left:8px">${ex.cutForTime ? '<span style="color:var(--warning)">cut for time</span>' : `${ex.sets.length} set${ex.sets.length === 1 ? '' : 's'}`}</span>
+        </div>
+        <div class="ex-body">`;
+      if (ex.name === 'Pullups') {
+        const band = ex.band || 'none';
+        html += `<div class="text-sm text-dim mb-8">Band: ${({ none: 'none', green: 'green', black: 'black', both: 'green + black' })[band]} · ${bodyweight() - bandAssist(band)} lb eff.</div>`;
+      }
+      let nW = 0, nS = 0, nX = 0, nB = 0;
+      ex.sets.forEach(st => {
+        const lbl = ex.inputType === 'timed' && !st.isWarmup ? `R${++nS}` : st.isWarmup ? `W${++nW}` : st.isBackoff ? `↓${++nB}` : st.isExtra ? `+${++nX}` : `S${++nS}`;
+        const reps = st.goalReps + (st.isAmrap ? '+' : '');
+        const what = ex.inputType === 'reps_only' || ex.inputType === 'timed'
+          ? `${esc(reps)}${typeof st.goalReps === 'number' ? ' reps' : ''}${ex.tag ? ` <span class="text-dim text-sm">${esc(ex.tag)}</span>` : BW_LOAD[ex.name] ? ` <span class="text-dim text-sm">≈${Math.round(BW_LOAD[ex.name] * bodyweight())} lb</span>` : ''}`
+          : `${st.goalWeight > 0 ? `${st.goalWeight} lb` : 'BW'} <span class="text-dim">×</span> ${esc(reps)}`;
+        if (st.isAmrap) html += `<div class="text-sm" style="color:var(--warning);font-weight:700;padding:6px 0 0">AMRAP: as many good reps as you can at ${st.goalWeight} lb</div>`;
+        html += `<div class="set-row"${st.isAmrap ? ' style="background:rgba(255,209,102,.1);border-radius:8px"' : ''}>
+          <div class="set-label">${st.isAmrap ? `<span class="amrap-badge" style="margin-left:0">${lbl}+</span>` : `<span style="${st.isWarmup ? 'color:var(--dim)' : st.isBackoff ? 'color:var(--accent)' : st.isExtra ? 'color:var(--success)' : 'color:var(--text)'}">${lbl}</span>`}</div>
+          <div style="flex:1;font-weight:${st.isWarmup ? 400 : 600};${st.isWarmup ? 'color:var(--dim)' : ''}">${what}</div>
+        </div>`;
+      });
+      html += `</div></div>`;
+    });
+    return html + `</div>`;
   },
 
   summary(plan) {
