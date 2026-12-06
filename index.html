@@ -1079,12 +1079,8 @@ const Home = {
       </div>`;
     } else {
       // Check if block transition needed
-      if (block > 0 && !prog.blockMaxes[block] && block < 4) {
-        html += `<div class="card" style="border-left:4px solid var(--warning)">
-          <div class="card-title">Block Transition</div>
-          <p class="text-dim text-sm mb-8">Time to review your maxes before starting ${blockDef.name}.</p>
-          <button class="btn btn-primary btn-sm" onclick="Review.show(${block})">Review & Adjust Maxes</button>
-        </div>`;
+      if (block > 0 && !(prog.blockMaxes || [])[block] && block < 4) {
+        html += Review.homeCard(block, absWeek, dayNum);
       }
 
       html += Progress.summaryHtml(Progress.lastSummary()) + Schedule.homeCard(dayNum, absWeek, blockDef) + `
@@ -3049,8 +3045,9 @@ const Workout = {
 
 // ===================== BLOCK REVIEW =====================
 const Review = {
-  show(block) {
-    const prog = Store.get('program', {});
+  // New maxes for a block from the last block's AMRAP sets: Epley estimate,
+  // half the gap to it, capped (+5 bench, +10 squat/deadlift), never down.
+  suggest(block) {
     const prevBlock = block - 1;
     const prevMaxes = getMaxes(prevBlock);
 
@@ -3087,6 +3084,51 @@ const Review = {
         suggestions[lift] = current; // No data, keep same
       }
     });
+    return { prevMaxes, amrapData, suggestions };
+  },
+
+  // First working sets of the block at the given maxes, one line per lift.
+  firstSets(block, maxes, absWeek, dayNum) {
+    const out = {};
+    BLOCKS[block].days.forEach(d => d.main.forEach(m => {
+      if (!m.pct || out[m.lift]) return;
+      out[m.lift] = { day: d.label, sets: m.sets, reps: m.reps, weight: roundTo5(maxes[m.lift] * m.pct * rampFactor(absWeek || 99, dayNum)) };
+    }));
+    return out;
+  },
+
+  // Home card at a block change: raises already applied, one tap to accept.
+  homeCard(block, absWeek, dayNum) {
+    const { prevMaxes, amrapData, suggestions } = this.suggest(block);
+    const first = this.firstSets(block, suggestions, absWeek, dayNum);
+    const rows = ['squat', 'bench', 'deadlift'].map(lift => {
+      const up = suggestions[lift] - prevMaxes[lift], ad = amrapData[lift], f = first[lift];
+      return `<div class="mb-8">
+        <div class="row" style="align-items:baseline"><strong style="flex:1">${liftName(lift)}</strong>
+          ${f ? `<span style="font-weight:700">${f.sets}×${f.reps} @ ${f.weight} lb</span>` : ''}</div>
+        <div class="text-sm text-dim">Max ${prevMaxes[lift]} → <span style="color:${up > 0 ? 'var(--success)' : 'var(--text)'}">${suggestions[lift]}</span>${up > 0 ? ` (+${up})` : ''} · ${ad ? `AMRAP ${ad.weight}×${ad.reps}` : 'no AMRAP, unchanged'}${f ? ` · first on Day ${f.day}` : ''}</div>
+      </div>`;
+    }).join('');
+    return `<div class="card" style="border-left:4px solid var(--warning)">
+      <div class="card-title">${BLOCKS[block].name} starts</div>
+      <p class="text-dim text-sm mb-8">Your AMRAP raises are applied. These are your first working weights. Good to go?</p>
+      ${rows}
+      <div class="row gap-8 mt-8"><button class="btn btn-success" style="flex:2" onclick="Review.accept(${block})">Looks good</button>
+        <button class="btn btn-outline" style="flex:1" onclick="Review.show(${block})">Adjust</button></div>
+    </div>`;
+  },
+
+  accept(block) {
+    const prog = Store.get('program', {});
+    if (!prog.blockMaxes) prog.blockMaxes = [null, null, null, null];
+    prog.blockMaxes[block] = { ...this.suggest(block).suggestions };
+    Store.set('program', prog);
+    toast(`${BLOCKS[block].name} maxes set`);
+    Home.render();
+  },
+
+  show(block) {
+    const { prevMaxes, amrapData, suggestions } = this.suggest(block);
 
     let html = `
       <div class="brand-header"><div class="brand-logo">PH3</div><div><h1>Block Complete!</h1><div class="brand-sub">Max review</div></div></div>
