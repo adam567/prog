@@ -1380,6 +1380,7 @@ const Bodyweight = {
 // ===================== PUSHUPS =====================
 // Bodyweight pushups done any time (office, between meetings). Logged with one
 // tap from Home; separate from workouts, so they don't count as a lift.
+// The Home totals also add every logged Pushups set from workouts.
 const Pushups = {
   CHOICES: [10, 15, 20, 25],
   list() { return Store.get('pushups', []); },
@@ -1400,8 +1401,19 @@ const Pushups = {
     Store.set('pushups', l);
     Home.render();
   },
+  // Logged Pushups sets from saved workouts and the one in progress.
+  fromWorkouts() {
+    const out = [], take = (date, w) => (w.exercises || []).forEach(ex => {
+      if (ex.name !== 'Pushups') return;
+      ex.sets.forEach(st => { const r = +st.actualReps; if (st.done && r > 0) out.push({ date, reps: r }); });
+    });
+    Store.get('workouts', []).forEach(w => take(w.date, w));
+    const a = Store.get('activeWorkout', null);
+    if (a) take(localDate(new Date(a.startTime || Date.now())), a);
+    return out;
+  },
   stats() {
-    const today = localDate(), ws = weekStart(today), l = this.list();
+    const today = localDate(), ws = weekStart(today), l = [...this.list(), ...this.fromWorkouts()];
     const sum = a => a.reduce((t, x) => t + x.reps, 0);
     const t = l.filter(x => x.date === today), w = l.filter(x => x.date >= ws);
     return { today: sum(t), todaySets: t.length, week: sum(w), weekSets: w.length };
