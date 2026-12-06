@@ -2037,8 +2037,9 @@ const Workout = {
             ${ex.rir != null ? `<span class="text-dim text-sm"> ${ex.rir} RIR</span>` : ''}
             ${ex.note ? `<span class="text-dim text-sm"> — ${ex.note}</span>` : ''}
           </div>
-          <div>
+          <div style="display:flex;align-items:center;gap:10px;flex-shrink:0">
             ${allDone ? '<span class="badge badge-green">Done</span>' : `<span class="text-dim text-sm">${ex.sets.filter(s => s.done).length}/${ex.sets.length}</span>`}
+            <button class="btn btn-outline btn-xs" style="width:auto;padding:6px 10px" title="Delete exercise" onclick="event.stopPropagation();Workout.removeExercise(${ei})">🗑</button>
           </div>
         </div>
         <div class="ex-body">`;
@@ -2817,6 +2818,20 @@ const Workout = {
     ex.skipped = true;
     this.save();
     this.render();
+  },
+
+  // Delete a whole exercise (every set, logged or not) from today's workout.
+  async removeExercise(ei) {
+    const ex = this.data.exercises[ei], n = ex.sets.filter(s => s.done).length;
+    if ((this.activeSet && this.activeSet.ei === ei) || (this.emom && this.emom.ei === ei)) return toast('Stop the running set first.');
+    if (!(await Ask.confirm(`Delete ${ex.name}?`, `All ${ex.sets.length} set${ex.sets.length === 1 ? '' : 's'} come off today's workout${n ? `, including the ${n} you logged` : ''}. This can't be undone.`, { ok: 'Delete it', cancel: 'Keep it', danger: true }))) return;
+    if (this.data.exercises[ei] !== ex) return;
+    this.data.exercises.splice(ei, 1);
+    if (this.activeSet && this.activeSet.ei > ei) this.activeSet.ei--;
+    if (this.emom && this.emom.ei > ei) this.emom.ei--;
+    this.save();
+    this.render();
+    toast(`${ex.name} deleted.`);
   },
 
   addCustom() { ExPicker.open(); },
