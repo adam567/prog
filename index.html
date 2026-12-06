@@ -74,6 +74,7 @@ input:focus,select:focus{outline:none;border-color:var(--primary)}
 .ex-body{padding:0 12px 14px}
 .set-row{display:flex;align-items:center;gap:4px;padding:8px 0;border-bottom:1px solid var(--surface2)}
 .set-row:last-child{border:none}
+.set-row .set-btns{order:-1;margin-right:4px}
 .set-label{width:36px;font-size:.85rem;color:var(--dim);flex-shrink:0}
 .set-goal{font-size:.8rem;color:var(--dim);width:36px;flex-shrink:0;line-height:1.1}
 .set-actual{display:flex;align-items:center;gap:2px;flex:1;min-width:0}
@@ -2091,7 +2092,7 @@ const Workout = {
               ${done ? 'style="opacity:.6"' : ''}>
             <button class="adj" onclick="Workout.adjReps(${ei},${si},1)">+</button>`}
           </div>
-          <div style="display:flex;flex-direction:column;align-items:center;gap:2px">
+          <div class="set-btns" style="display:flex;flex-direction:column;align-items:center;gap:2px">
             ${done
               ? `<button class="set-check ${s.isAmrap ? 'amrap-done' : 'done'}" onclick="Workout.undoSet(${ei},${si})">✓</button>
                  <button class="set-tut" style="background:none;border:none;cursor:pointer;padding:2px 0;color:${s.rpe ? 'var(--warning)' : 'var(--dim)'}" onclick="Workout.noteSet(${ei},${si})">${s.tut ? s.tut + 's' : ''}${s.rpe ? ' @' + s.rpe : s.tut ? '' : '+RPE'}</button>`
