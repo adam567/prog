@@ -1131,10 +1131,8 @@ const Home = {
 
     // Current maxes
     html += `<div class="card">
-      <div class="card-title">Working Maxes</div>
-      <div class="row mb-8"><span class="flex-1 text-dim">Squat</span><span style="font-weight:700">${maxes.squat} lb</span></div>
-      <div class="row mb-8"><span class="flex-1 text-dim">Bench</span><span style="font-weight:700">${maxes.bench} lb</span></div>
-      <div class="row"><span class="flex-1 text-dim">Deadlift</span><span style="font-weight:700">${maxes.deadlift} lb</span></div>
+      <div class="row mb-8" style="align-items:center"><div class="card-title flex-1" style="margin:0">Working Maxes</div><button class="btn-xs btn-outline" onclick="E1rm.open()">e1RM history</button></div>
+      ${E1rm.homeRows(block, maxes, prog)}
       ${Bodyweight.homeRow()}
     </div>`;
 
@@ -1370,6 +1368,123 @@ const Bodyweight = {
       <div id="bw-chart">${this.chart()}</div>
       ${change != null ? `<div class="text-sm mt-8">In this range: ${change > 0 ? '+' : ''}${change.toFixed(1)} lb over ${inWin.length} weigh-in days</div>` : ''}
     </div>`;
+  },
+};
+
+// ===================== ESTIMATED 1RM HISTORY =====================
+// Per workout: the best estimated 1RM for a main lift (Epley), or the AMRAP set
+// on test days, plotted against the working max that was in effect.
+const E1rm = {
+  lift: 'squat', hover: null,
+  amrapE(s) { return Math.round(s.actualWeight * (1 + s.actualReps / 30)); }, // same math as the block review
+  points(lift) {
+    const curBlock = getBlockAndWeek((Store.get('program', {}) || {}).currentDay || 0).block;
+    const out = [];
+    Store.get('workouts', []).forEach(w => {
+      let best = null, amrap = null;
+      (w.exercises || []).filter(e => e.lift === lift).forEach(e => (e.sets || []).filter(s => !s.isWarmup).forEach(s => {
+        const v = Progress.e1rm(s.actualWeight, s.actualReps);
+        if (v && (!best || v > best.e)) best = { e: v, w: s.actualWeight, r: s.actualReps };
+        if (s.isAmrap && v) { const a = this.amrapE(s); if (!amrap || a > amrap.e) amrap = { e: a, w: s.actualWeight, r: s.actualReps, amrap: true }; }
+      }));
+      const pt = amrap && amrap.e >= (best ? best.e : 0) ? amrap : best;
+      if (!pt) return;
+      const m = (w.maxes || getMaxes(w.block != null ? w.block : curBlock))[lift];
+      out.push({ date: w.date, ...pt, max: m, adhoc: !!w.adhoc });
+    });
+    return out;
+  },
+  // Home: under each working max, what the latest AMRAP does to next block's
+  // max (the raise the block-change card will apply), else the latest e1RM.
+  homeRows(block, maxes, prog) {
+    const nb = block + 1;
+    const pend = nb < BLOCKS.length && !(prog.blockMaxes || [])[nb] ? Review.suggest(nb) : null;
+    return ['squat', 'bench', 'deadlift'].map((l, i, a) => {
+      const ad = pend && pend.amrapData[l] && pend.amrapData[l].block === block ? pend.amrapData[l] : null;
+      let sub = '';
+      if (ad) {
+        const to = pend.suggestions[l], up = to - maxes[l];
+        sub = `AMRAP ${ad.weight}×${ad.reps} ${Schedule.fmt(ad.date)} · e1RM ${ad.e} → ${BLOCKS[nb].name} max <strong style="color:${up > 0 ? 'var(--success)' : 'var(--text)'}">${to}${up > 0 ? ` (+${up})` : ' (no change)'}</strong>`;
+      } else {
+        const s = this.points(l), lt = s[s.length - 1];
+        if (lt) sub = `Last e1RM ${lt.e} (${lt.w}×${lt.r}, ${Schedule.fmt(lt.date)})`;
+      }
+      return `<div class="row${i < a.length - 1 ? ' mb-8' : ''}" style="align-items:baseline"><span class="flex-1 text-dim">${liftName(l)}${sub ? `<br><span class="text-sm">${sub}</span>` : ''}</span><span style="font-weight:700">${maxes[l]} lb</span></div>`;
+    }).join('');
+  },
+  open() {
+    Nav.go('history');
+    setTimeout(() => { const el = document.getElementById('e1rm-card'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50);
+  },
+  setLift(l) { this.lift = l; this.hover = null; const el = document.getElementById('e1rm-card'); if (el) el.innerHTML = this.card(); },
+  chart(pts) {
+    const W = 320, H = 160, L = 34, R = 8, T = 10, B = 22;
+    const t0 = parseLocal(pts[0].date).getTime(), t1 = Math.max(parseLocal(pts[pts.length - 1].date).getTime(), t0 + 86400000);
+    const vals = pts.flatMap(p => [p.e, p.max]);
+    let lo = Math.floor((Math.min(...vals) - 5) / 10) * 10, hi = Math.ceil((Math.max(...vals) + 5) / 10) * 10;
+    const x = d => L + (W - L - R) * ((parseLocal(d).getTime() - t0) / (t1 - t0));
+    const y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+    const mid = Math.round((lo + hi) / 2);
+    const grid = [lo, mid, hi].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--surface2)" stroke-width="1"/><text x="${L - 4}" y="${(y(v) + 3).toFixed(1)}" text-anchor="end" font-size="9" fill="var(--dim)">${v}</text>`).join('');
+    const xl = `<text x="${L}" y="${H - 6}" font-size="9" fill="var(--dim)">${Schedule.fmt(pts[0].date)}</text><text x="${W - R}" y="${H - 6}" text-anchor="end" font-size="9" fill="var(--dim)">${Schedule.fmt(pts[pts.length - 1].date)}</text>`;
+    // Working max as a step line: it holds until the next block's max.
+    let path = `M${x(pts[0].date).toFixed(1)},${y(pts[0].max).toFixed(1)}`;
+    pts.slice(1).forEach(p => { path += ` H${x(p.date).toFixed(1)} V${y(p.max).toFixed(1)}`; });
+    if (pts.length === 1) path += ` H${(W - R).toFixed(1)}`;
+    const line = `<path d="${path}" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linejoin="round"/>`;
+    const dot = (p, big) => {
+      const cx = x(p.date).toFixed(1), cy = y(p.e).toFixed(1);
+      if (p.amrap) { const r = big ? 7 : 6, X = x(p.date), Y = y(p.e); return `<path d="M${cx},${(Y - r).toFixed(1)} L${(X + r).toFixed(1)},${cy} L${cx},${(Y + r).toFixed(1)} L${(X - r).toFixed(1)},${cy} Z" fill="var(--warning)" stroke="var(--surface)" stroke-width="2"/>`; }
+      return `<circle cx="${cx}" cy="${cy}" r="${big ? 5 : 4}" fill="${big ? 'var(--text)' : 'var(--dim)'}" stroke="var(--surface)" stroke-width="2"/>`;
+    };
+    const dots = pts.map(p => dot(p, false)).join('');
+    let hov = '', read = '';
+    const h = this.hover != null ? pts[this.hover] : null;
+    if (h) {
+      hov = `<line x1="${x(h.date).toFixed(1)}" x2="${x(h.date).toFixed(1)}" y1="${T}" y2="${H - B}" stroke="var(--dim)" stroke-width="1" stroke-dasharray="3 3"/>${dot(h, true)}`;
+      read = `${Schedule.fmt(h.date)}: e1RM <strong>${h.e}</strong> from ${h.w}×${h.r}${h.amrap ? ' (AMRAP)' : ''}${h.adhoc ? ' · ad hoc' : ''} · working max ${h.max}`;
+    }
+    this._pts = pts.map(p => x(p.date) / W);
+    const legend = `<span><svg width="10" height="10"><circle cx="5" cy="5" r="4" fill="var(--dim)"/></svg> best set e1RM</span> <span style="margin-left:10px"><svg width="12" height="12"><path d="M6,0 L12,6 L6,12 L0,6 Z" fill="var(--warning)"/></svg> AMRAP test</span> <span style="margin-left:10px"><svg width="16" height="10"><line x1="1" x2="15" y1="5" y2="5" stroke="var(--primary)" stroke-width="2"/></svg> working max</span>`;
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;margin-top:8px;touch-action:pan-y" role="img" aria-label="${liftName(this.lift)} estimated 1RM by workout, with working max" onpointermove="E1rm.pick(event,this)" onclick="E1rm.pick(event,this)">${grid}${xl}${line}${dots}${hov}</svg>
+      <div class="text-sm" style="min-height:1.3em">${read || '<span class="text-dim">Tap the chart for a workout\'s numbers</span>'}</div>
+      <div class="text-sm text-dim">${legend}</div>`;
+  },
+  pick(ev, svg) {
+    if (!this._pts || !this._pts.length) return;
+    const r = svg.getBoundingClientRect(), fx = (ev.clientX - r.left) / r.width;
+    let best = 0;
+    this._pts.forEach((p, i) => { if (Math.abs(p - fx) < Math.abs(this._pts[best] - fx)) best = i; });
+    if (best === this.hover) return;
+    this.hover = best;
+    const el = document.getElementById('e1rm-chart');
+    if (el) el.innerHTML = this.chart(this.points(this.lift));
+  },
+  card() {
+    const prog = Store.get('program', {}) || {};
+    const cur = getBlockAndWeek(prog.currentDay || 0).block;
+    const chips = ['squat', 'bench', 'deadlift'].map(l => `<button class="band-btn ${this.lift === l ? 'active' : ''}" onclick="E1rm.setLift('${l}')">${liftName(l)}</button>`).join('');
+    const pts = this.points(this.lift);
+    // Working max block by block (a table view of the step line).
+    let prev = null;
+    const byBlock = BLOCKS.slice(0, cur + 1).map((b, i) => {
+      const m = getMaxes(i)[this.lift], d = prev != null ? m - prev : 0; prev = m;
+      return `<tr><td>${b.name}</td><td>${m}${d ? ` <span style="color:${d > 0 ? 'var(--success)' : 'var(--warning)'}">${d > 0 ? '+' : ''}${d}</span>` : ''}</td></tr>`;
+    }).join('') + (() => {
+      const nb = cur + 1;
+      if (nb >= BLOCKS.length || (prog.blockMaxes || [])[nb]) return '';
+      const sg = Review.suggest(nb), ad = sg.amrapData[this.lift];
+      if (!ad || ad.block !== cur) return '';
+      const to = sg.suggestions[this.lift], d = to - prev;
+      return `<tr class="text-dim"><td>${BLOCKS[nb].name} (next, from AMRAP)</td><td>${to}${d > 0 ? ` <span style="color:var(--success)">+${d}</span>` : ''}</td></tr>`;
+    })();
+    const amraps = pts.filter(p => p.amrap).map(p => `<tr><td>${Schedule.fmt(p.date)}</td><td>${p.w}×${p.r} → e1RM ${p.e}</td></tr>`).join('');
+    return `<div class="card-title">Estimated 1RM</div>
+      <div class="row gap-8" style="flex-wrap:wrap">${chips}</div>
+      <div id="e1rm-chart">${pts.length ? this.chart(pts) : '<div class="text-sm text-dim mt-8">No logged sets of this lift yet.</div>'}</div>
+      <table class="wk-table mt-8"><tr class="text-dim"><td>Block</td><td>Working max</td></tr>${byBlock}</table>
+      ${amraps ? `<table class="wk-table mt-8"><tr class="text-dim"><td>AMRAP</td><td>Result</td></tr>${amraps}</table>` : ''}
+      <div class="text-sm text-dim mt-8">e1RM = weight × (1 + reps/30). Normal sets count up to 12 reps; AMRAP sets count every rep, the same math the block review uses to raise your max (half the gap, at most +10 squat/deadlift, +5 bench).</div>`;
   },
 };
 
@@ -1730,6 +1845,7 @@ const Progress = {
         ${grid}
       </div>
       <div class="card"><div class="card-title">Lifts</div>${lifts}</div>
+      <div class="card" id="e1rm-card">${E1rm.card()}</div>
       ${Bodyweight.progressCard()}
       <div class="card"><div class="card-title">This week</div>${Cardio.weekCard(true)}</div>
       <h2 class="mt-16">Workout history</h2>`;
@@ -2968,6 +3084,7 @@ const Workout = {
       ...(d.pauses && d.pauses.length ? { pauses: d.pauses, pausedMin: Math.round((d.pausedMs || 0) / 60000) } : {}),
       dayNum: d.dayNum,
       block: d.block,
+      ...(d.block != null ? { maxes: { ...getMaxes(d.block) } } : {}), // working maxes in effect, for the e1RM chart
       absWeek: d.absWeek,
       dayLabel: d.dayLabel,
       dayName: d.dayName,
@@ -3064,7 +3181,7 @@ const Review = {
         ex.sets.forEach(s => {
           if (s.isAmrap && s.actualWeight > 0 && typeof s.actualReps === 'number' && s.actualReps > 0) {
             if (!amrapData[ex.lift]) {
-              amrapData[ex.lift] = { weight: s.actualWeight, reps: s.actualReps };
+              amrapData[ex.lift] = { weight: s.actualWeight, reps: s.actualReps, date: w.date, block: w.block, e: Math.round(s.actualWeight * (1 + s.actualReps / 30)) };
             }
           }
         });
