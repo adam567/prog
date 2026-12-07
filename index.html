@@ -492,14 +492,15 @@ const BLOCKS = [
       },
       { name: 'Upper Hypertrophy', label: 'B', main: [],
         acc: [
+          // Bench movements together: set the bench up once, then put it away.
           { name: 'DB Press (Flat/Incline)', reps: '6-8', sets: 2, rir: 3, defaultWeight: 55 },
+          { name: 'Seated Military Press', was: 'OHP / Military Press', reps: '5-7', sets: 2, rir: 3, defaultWeight: 95 },
+          { name: 'Tricep Extension', reps: '6-8', sets: 5, rir: 1, defaultWeight: 25 },
           { name: 'Pullups', reps: '6-8', sets: 3, rir: 2, defaultWeight: 0 },
           { name: 'Bent Row', reps: '6-8', sets: 2, rir: 2, defaultWeight: 115 },
-          { name: 'Seated Military Press', was: 'OHP / Military Press', reps: '5-7', sets: 2, rir: 3, defaultWeight: 95 },
+          { name: 'Pushups', inputType: 'reps_only', reps: 'max', sets: 3, rir: 1, defaultWeight: 0 },
           { name: 'Front Squat', reps: '10', sets: 4, rir: 3, defaultWeight: 135, pair: 'FS+Curl' },
           { name: 'DB Curl', reps: '6-8', sets: 5, rir: 1, defaultWeight: 35, pair: 'FS+Curl' },
-          { name: 'Light DB Curl', reps: ['20', '10', '10', '10'], sets: 4, rir: null, quick: true, defaultWeight: 20 },
-          { name: 'Tricep Extension', reps: '6-8', sets: 5, rir: 1, defaultWeight: 25 },
           { name: 'KB Swings (60 lb)', reps: '15-20', sets: 2, rir: null, defaultWeight: 60 },
         ]
       },
@@ -540,14 +541,15 @@ const BLOCKS = [
       },
       { name: 'Upper Hypertrophy', label: 'B', main: [],
         acc: [
+          // Bench movements together: set the bench up once, then put it away.
           { name: 'DB Press (Flat/Incline)', reps: '6-8', sets: 2, rir: 3, defaultWeight: 55 },
-          { name: 'Pullups', reps: '6-8', sets: 3, rir: 2, defaultWeight: 0 },
-          { name: 'Bent Row', reps: '6-8', sets: 2, rir: 2, defaultWeight: 115 },
           { name: 'Seated Military Press', was: 'OHP / Military Press', reps: '5-7', sets: 2, rir: 3, defaultWeight: 95 },
-          { name: 'DB Curl', reps: '6-8', sets: 5, rir: 1, defaultWeight: 35 },
-          { name: 'Light DB Curl', reps: ['20', '10', '10', '10'], sets: 4, rir: null, quick: true, defaultWeight: 20 },
           { name: 'Tricep Extension', reps: '6-8', sets: 5, rir: 1, defaultWeight: 25 },
           { name: 'Light Tricep Extension', reps: ['20', '10', '10', '10'], sets: 4, rir: null, quick: true, defaultWeight: 20 },
+          { name: 'Pullups', reps: '6-8', sets: 3, rir: 2, defaultWeight: 0 },
+          { name: 'Bent Row', reps: '6-8', sets: 2, rir: 2, defaultWeight: 115 },
+          { name: 'Pushups', inputType: 'reps_only', reps: 'max', sets: 3, rir: 1, defaultWeight: 0 },
+          { name: 'DB Curl', reps: '6-8', sets: 5, rir: 1, defaultWeight: 35 },
           { name: 'KB Swings (60 lb)', reps: '15-20', sets: 2, rir: null, defaultWeight: 60 },
         ]
       },
@@ -588,14 +590,15 @@ const BLOCKS = [
       },
       { name: 'Upper Hypertrophy', label: 'B', main: [],
         acc: [
+          // Bench movements together: set the bench up once, then put it away.
           { name: 'DB Press (Flat/Incline)', reps: '6-8', sets: 2, rir: 3, defaultWeight: 55 },
-          { name: 'Pullups', reps: '6-8', sets: 3, rir: 2, defaultWeight: 0 },
-          { name: 'Bent Row', reps: '6-8', sets: 2, rir: 2, defaultWeight: 115 },
           { name: 'Seated Military Press', was: 'OHP / Military Press', reps: '5-7', sets: 2, rir: 3, defaultWeight: 95 },
-          { name: 'DB Curl', reps: '6-8', sets: 5, rir: 1, defaultWeight: 35 },
-          { name: 'Light DB Curl', reps: ['20', '10', '10', '10'], sets: 4, rir: null, quick: true, defaultWeight: 20 },
           { name: 'Tricep Extension', reps: '6-8', sets: 5, rir: 1, defaultWeight: 25 },
           { name: 'Light Tricep Extension', reps: ['20', '10', '10', '10'], sets: 4, rir: null, quick: true, defaultWeight: 20 },
+          { name: 'Pullups', reps: '6-8', sets: 3, rir: 2, defaultWeight: 0 },
+          { name: 'Bent Row', reps: '6-8', sets: 2, rir: 2, defaultWeight: 115 },
+          { name: 'Pushups', inputType: 'reps_only', reps: 'max', sets: 3, rir: 1, defaultWeight: 0 },
+          { name: 'DB Curl', reps: '6-8', sets: 5, rir: 1, defaultWeight: 35 },
         ]
       },
       { name: 'Squat / Bench / Legs', label: 'C',
@@ -634,7 +637,7 @@ const BLOCKS = [
         acc: [
           { name: 'Light DB Press', reps: '12-15', sets: 2, rir: 4, defaultWeight: 30 },
           { name: 'Light Rows', reps: '12-15', sets: 2, rir: 4, defaultWeight: 95 },
-          { name: 'Light Curls', reps: '12-15', sets: 2, rir: 4, defaultWeight: 20 },
+          { name: 'Pushups', inputType: 'reps_only', reps: 'max', sets: 2, rir: 3, defaultWeight: 0 },
         ]
       },
       { name: 'Speed Work', label: 'C',
@@ -868,7 +871,7 @@ function restStats(exercises, limit, pauses) {
   limit = limit || (Store.get('profile', {}) || {}).nudge || 120;
   const sets = [];
   (exercises || []).forEach((ex, ei) => (ex.sets || []).forEach(s => {
-    if (s.done && s.startedAt && s.endedAt) sets.push({ ei: ex.pair || ei, start: s.startedAt, end: s.endedAt });
+    if (s.done && s.startedAt && s.endedAt) sets.push({ ei: ex.pair || ei, start: s.tappedAt || s.startedAt, end: s.endedAt });
   }));
   if (sets.length < 2) return null;
   sets.sort((a, b) => a.start - b.start);
@@ -933,7 +936,7 @@ const Timer = {
       if (this.seconds % 15 === 0 && typeof Workout !== 'undefined') Workout.updateClock();
       if (this.state === 'resting') {
         const nudge = Store.get('profile', {}).nudge || 120;
-        if (this.seconds >= nudge && !(typeof Workout !== 'undefined' && Workout.inChangeover())) {
+        if (this.seconds >= nudge && !(typeof Workout !== 'undefined' && (Workout.inChangeover() || Workout.inCountdown()))) {
           // Buzz at the limit, then every 30 s until the next set starts.
           const n = Math.floor((this.seconds - nudge) / 30);
           if (n !== this.lastNudge) {
@@ -1025,6 +1028,11 @@ const Timer = {
     } else if (this.state === 'working') {
       bar.classList.add('working');
       txt.textContent = 'WORKING ' + fmtTime(this.seconds);
+      sub.textContent = accumText;
+    } else if (this.state === 'resting' && typeof Workout !== 'undefined' && Workout.inCountdown()) {
+      // ▶ tapped: the rest is over, no nag while getting set.
+      bar.classList.add('resting');
+      txt.textContent = 'GET SET';
       sub.textContent = accumText;
     } else if (this.state === 'resting' && typeof Workout !== 'undefined' && Workout.inChangeover()) {
       // Between exercises: no limit, no nag.
@@ -1708,7 +1716,7 @@ const Planner = {
     const exs = this.applyPreviousWeights(plan.exercises);
     const amrapDay = exs.some(e => !e.cutForTime && e.sets.some(s => s.isAmrap));
     let html = `<div class="mt-8">`;
-    if (amrapDay) html += `<div class="text-sm mb-8" style="color:var(--warning)"><span class="badge badge-amber">AMRAP test day</span> Last working set of each main lift is a rep-out (amber rows).</div>`;
+    if (amrapDay) html += `<div class="text-sm mb-8" style="color:var(--warning)"><span class="badge badge-amber">AMRAP test day</span> Last working set of each main lift is a rep-out (AMRAP sets).</div>`;
     exs.forEach((ex, ei) => {
       const mate = ex.pair ? exs.findIndex((x, i) => i !== ei && x.pair === ex.pair) : -1;
       html += `<div class="ex-card" style="border:1px solid var(--surface2);${mate >= 0 ? 'border-left:3px solid var(--accent);' : ''}${ex.cutForTime ? 'opacity:.55;' : ''}">
@@ -1735,7 +1743,7 @@ const Planner = {
           ? `${esc(reps)}${typeof st.goalReps === 'number' ? ' reps' : ''}${ex.tag ? ` <span class="text-dim text-sm">${esc(ex.tag)}</span>` : BW_LOAD[ex.name] ? ` <span class="text-dim text-sm">≈${Math.round(BW_LOAD[ex.name] * bodyweight())} lb</span>` : ''}`
           : `${st.goalWeight > 0 ? `${st.goalWeight} lb` : 'BW'} <span class="text-dim">×</span> ${esc(reps)}`;
         if (st.isAmrap) html += `<div class="text-sm" style="color:var(--warning);font-weight:700;padding:6px 0 0">AMRAP: as many good reps as you can at ${st.goalWeight} lb</div>`;
-        html += `<div class="set-row"${st.isAmrap ? ' style="background:rgba(255,209,102,.1);border-radius:8px"' : ''}>
+        html += `<div class="set-row">
           <div class="set-label">${st.isAmrap ? `<span class="amrap-badge" style="margin-left:0">${lbl}+</span>` : `<span style="${st.isWarmup ? 'color:var(--dim)' : st.isBackoff ? 'color:var(--accent)' : st.isExtra ? 'color:var(--success)' : 'color:var(--text)'}">${lbl}</span>`}</div>
           <div style="flex:1;font-weight:${st.isWarmup ? 400 : 600};${st.isWarmup ? 'color:var(--dim)' : ''}">${what}</div>
         </div>`;
@@ -2215,7 +2223,7 @@ const Workout = {
           <span class="text-sm">${d.adhoc ? 'Off-program' : `Wk ${d.absWeek} Day ${d.dayLabel}${rampFactor(d.absWeek, d.dayNum) < 1 ? ` · easing ${Math.round(rampFactor(d.absWeek, d.dayNum) * 100)}%` : ''}`}</span>
         </div>
         <div style="font-weight:700;margin-top:4px">${d.dayName}${d.lite ? ' <span class="badge badge-amber">Lift-lite</span>' : ''}${d.exercises.some(e => !e.skipped && e.sets.some(s => s.isAmrap)) ? ' <span class="badge badge-amber">AMRAP test day</span>' : ''}</div>
-        ${d.exercises.some(e => !e.skipped && e.sets.some(s => s.isAmrap && !s.done)) ? '<div class="text-sm" style="color:var(--warning)">Last working set of each main lift is a rep-out (amber rows). Those reps feed the max review before the next block.</div>' : ''}
+        ${d.exercises.some(e => !e.skipped && e.sets.some(s => s.isAmrap && !s.done)) ? '<div class="text-sm" style="color:var(--warning)">Last working set of each main lift is a rep-out (AMRAP sets). Those reps feed the max review before the next block.</div>' : ''}
         ${d.adhoc ? '<div class="text-sm text-dim">Add whatever you feel like, one set at a time. Keep it light; stop whenever.</div>' : ''}
         <div class="text-sm text-dim" id="wo-clock"></div>
       </div>
@@ -2279,7 +2287,7 @@ const Workout = {
         const done = s.done;
         const lbl = ex.inputType === 'timed' && !s.isWarmup ? `R${++nS}` : s.isWarmup ? `W${++nW}` : s.isBackoff ? `↓${++nB}` : s.isExtra ? `+${++nX}` : `S${++nS}`;
         const isNext = upNext && upNext.ei === ei && upNext.si === si;
-        html += `${s.isAmrap && !done ? `<div class="text-sm" style="color:var(--warning);font-weight:700;padding:6px 0 0">AMRAP: as many good reps as you can at ${s.goalWeight} lb</div>` : ''}<div class="set-row" id="set-${ei}-${si}"${isNext ? ' style="background:rgba(247,37,133,.08);border-radius:8px"' : s.isAmrap ? ' style="background:rgba(255,209,102,.1);border-radius:8px"' : ''}>
+        html += `${s.isAmrap && !done ? `<div class="text-sm" style="color:var(--warning);font-weight:700;padding:6px 0 0">AMRAP: as many good reps as you can at ${s.goalWeight} lb</div>` : ''}<div class="set-row" id="set-${ei}-${si}"${isNext ? ' style="background:rgba(247,37,133,.08);border-radius:8px"' : ''}>
           <div class="set-label" style="display:flex;align-items:center;gap:2px">
             <button class="set-del" aria-label="Delete set" onclick="Workout.deleteSet(${ei},${si})">✕</button>
             ${s.isAmrap ? `<span class="amrap-badge" style="margin-left:0">${lbl}+</span>` : `<span style="${s.isWarmup ? 'color:var(--dim)' : s.isBackoff ? 'color:var(--accent)' : s.isExtra ? 'color:var(--success)' : ''}">${lbl}</span>`}
@@ -2634,6 +2642,10 @@ const Workout = {
   activeSet: null,  // { ei, si, tapAt, startTime, tick } - one timed set at a time
   emom: null,       // { ei, every (s), t0, order: [set indexes], lastRound, lastBeep }
   COUNTDOWN: 8,     // seconds from tapping ▶ to the clock starting
+  // Deadlifts get longer to walk up, set the grip and brace.
+  countdownFor(ei) { const ex = this.data && this.data.exercises[ei]; return ex && (ex.lift === 'deadlift' || /deadlift/i.test(ex.name || '')) ? 10 : this.COUNTDOWN; },
+  // ▶ tapped and counting down: the rest is over, you're getting set.
+  inCountdown() { return !!(this.activeSet && !this.activeSet.startTime); },
 
   isActive(ei, si) { return !!(this.activeSet && this.activeSet.ei === ei && this.activeSet.si === si); },
   isEmom(ex) { return /EMOM/i.test(ex.name || ''); },
@@ -2687,8 +2699,9 @@ const Workout = {
     a.tick = setInterval(() => {
       if (this.activeSet !== a) { clearInterval(a.tick); return; }
       Timer.keepAwake(); // re-take the screen lock if anything dropped it mid-set
-      if (!a.startTime && Date.now() - a.tapAt >= this.COUNTDOWN * 1000) {
-        a.startTime = a.tapAt + this.COUNTDOWN * 1000;
+      const cd = this.countdownFor(a.ei);
+      if (!a.startTime && Date.now() - a.tapAt >= cd * 1000) {
+        a.startTime = a.tapAt + cd * 1000;
         Timer.start('working');
         try { navigator.vibrate(100); } catch {}
         this.save();
@@ -2724,7 +2737,7 @@ const Workout = {
     if (e) return this.paintEmom();
     const name = this.setName(a.ei, a.si);
     if (!a.startTime) {
-      const left = Math.max(1, Math.ceil((a.tapAt + this.COUNTDOWN * 1000 - Date.now()) / 1000));
+      const left = Math.max(1, Math.ceil((a.tapAt + this.countdownFor(a.ei) * 1000 - Date.now()) / 1000));
       this.paintBar('countdown', `${name} starts in ${left} · tap to cancel`, false);
       const b = document.getElementById('tut-btn'); if (b) b.textContent = left;
     } else {
@@ -2759,6 +2772,7 @@ const Workout = {
       if (this.data.exercises[ei].inputType === 'timed') s.actualReps = fmtTime(tut);
       // Exact set window, for lining up with a Strava heart-rate trace.
       s.startedAt = a.startTime;
+      s.tappedAt = a.tapAt; // rest ended here, at ▶
       s.endedAt = now;
       delete s.estimated;
     }
@@ -2776,7 +2790,7 @@ const Workout = {
     if (!(await Ask.confirm(`Undo ${this.setName(ei, si)}?`, `It goes back to not done${s.tut ? ` and its ${s.tut}s time is cleared` : ''}.`, { ok: 'Undo set', cancel: 'Keep it' }))) return;
     s.done = false;
     s.tut = 0;
-    delete s.startedAt; delete s.endedAt; delete s.estimated;
+    delete s.startedAt; delete s.endedAt; delete s.estimated; delete s.tappedAt;
     this.save();
     this.render();
   },
