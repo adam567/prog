@@ -821,8 +821,23 @@ function getBlockAndWeek(dayNum) {
   return { block, weekInBlock, dayInWeek, absWeek };
 }
 
+// Working maxes in effect for a block. Once the block's AMRAP test is done the
+// next block's maxes (raised from it) apply right away, for the rest of this
+// block too: prog.raisedFrom = { block, day, date } marks that.
 function getMaxes(block) {
-  const prog = Store.get('program', {});
+  const prog = Store.get('program', {}) || {};
+  const r = prog.raisedFrom;
+  if (r && r.block === block && prog.blockMaxes && prog.blockMaxes[block + 1]) return prog.blockMaxes[block + 1];
+  return baseMaxes(block);
+}
+// Where getMaxes reads from, so an edit to "the current max" lands there.
+function maxSlot(block) {
+  const prog = Store.get('program', {}) || {}, r = prog.raisedFrom;
+  return r && r.block === block && prog.blockMaxes && prog.blockMaxes[block + 1] ? block + 1 : block;
+}
+// The block's own maxes, before any AMRAP raise.
+function baseMaxes(block) {
+  const prog = Store.get('program', {}) || {};
   if (prog.blockMaxes && prog.blockMaxes[block]) return prog.blockMaxes[block];
   const profile = Store.get('profile', {});
   return { squat: profile.squat || 285, bench: profile.bench || 170, deadlift: profile.deadlift || 285 };
@@ -1055,8 +1070,10 @@ const Nav = {
 // ===================== HOME PAGE =====================
 const Home = {
   render() {
-    const prog = Store.get('program', null);
+    let prog = Store.get('program', null);
     if (!prog) { Nav.go('setup'); return; }
+    Review.catchUp();
+    prog = Store.get('program', null);
     const dayNum = prog.currentDay || 0;
     const total = totalDays();
     const { block, weekInBlock, dayInWeek, absWeek } = getBlockAndWeek(dayNum);
@@ -1389,7 +1406,7 @@ const E1rm = {
       }));
       const pt = amrap && amrap.e >= (best ? best.e : 0) ? amrap : best;
       if (!pt) return;
-      const m = (w.maxes || getMaxes(w.block != null ? w.block : curBlock))[lift];
+      const m = (w.maxes || baseMaxes(w.block != null ? w.block : curBlock))[lift];
       out.push({ date: w.date, ...pt, max: m, adhoc: !!w.adhoc });
     });
     return out;
@@ -1397,14 +1414,17 @@ const E1rm = {
   // Home: under each working max, what the latest AMRAP does to next block's
   // max (the raise the block-change card will apply), else the latest e1RM.
   homeRows(block, maxes, prog) {
-    const nb = block + 1;
-    const pend = nb < BLOCKS.length && !(prog.blockMaxes || [])[nb] ? Review.suggest(nb) : null;
+    const nb = block + 1, raised = prog.raisedFrom && prog.raisedFrom.block === block;
+    const pend = nb < BLOCKS.length && (raised || !(prog.blockMaxes || [])[nb]) ? Review.suggest(nb) : null;
     return ['squat', 'bench', 'deadlift'].map((l, i, a) => {
       const ad = pend && pend.amrapData[l] && pend.amrapData[l].block === block ? pend.amrapData[l] : null;
       let sub = '';
-      if (ad) {
+      if (ad && raised) {
+        const was = baseMaxes(block)[l], up = maxes[l] - was;
+        sub = `AMRAP ${ad.weight}×${ad.reps} ${Schedule.fmt(ad.date)} · e1RM ${ad.e} · ${up ? `<span style="color:var(--success)">up from ${was} (+${up})</span>` : `unchanged from ${was}`}, in use now`;
+      } else if (ad) {
         const to = pend.suggestions[l], up = to - maxes[l];
-        sub = `AMRAP ${ad.weight}×${ad.reps} ${Schedule.fmt(ad.date)} · e1RM ${ad.e} → ${BLOCKS[nb].name} max <strong style="color:${up > 0 ? 'var(--success)' : 'var(--text)'}">${to}${up > 0 ? ` (+${up})` : ' (no change)'}</strong>`;
+        sub = `AMRAP ${ad.weight}×${ad.reps} ${Schedule.fmt(ad.date)} · e1RM ${ad.e} → max <strong style="color:${up > 0 ? 'var(--success)' : 'var(--text)'}">${to}${up > 0 ? ` (+${up})` : ' (no change)'}</strong> from your next workout`;
       } else {
         const s = this.points(l), lt = s[s.length - 1];
         if (lt) sub = `Last e1RM ${lt.e} (${lt.w}×${lt.r}, ${Schedule.fmt(lt.date)})`;
@@ -1468,15 +1488,15 @@ const E1rm = {
     // Working max block by block (a table view of the step line).
     let prev = null;
     const byBlock = BLOCKS.slice(0, cur + 1).map((b, i) => {
-      const m = getMaxes(i)[this.lift], d = prev != null ? m - prev : 0; prev = m;
+      const m = baseMaxes(i)[this.lift], d = prev != null ? m - prev : 0; prev = m;
       return `<tr><td>${b.name}</td><td>${m}${d ? ` <span style="color:${d > 0 ? 'var(--success)' : 'var(--warning)'}">${d > 0 ? '+' : ''}${d}</span>` : ''}</td></tr>`;
     }).join('') + (() => {
-      const nb = cur + 1;
-      if (nb >= BLOCKS.length || (prog.blockMaxes || [])[nb]) return '';
+      const nb = cur + 1, raised = prog.raisedFrom && prog.raisedFrom.block === cur;
+      if (nb >= BLOCKS.length || (!raised && (prog.blockMaxes || [])[nb])) return '';
       const sg = Review.suggest(nb), ad = sg.amrapData[this.lift];
       if (!ad || ad.block !== cur) return '';
-      const to = sg.suggestions[this.lift], d = to - prev;
-      return `<tr class="text-dim"><td>${BLOCKS[nb].name} (next, from AMRAP)</td><td>${to}${d > 0 ? ` <span style="color:var(--success)">+${d}</span>` : ''}</td></tr>`;
+      const to = raised ? prog.blockMaxes[nb][this.lift] : sg.suggestions[this.lift], d = to - prev;
+      return `<tr><td>From AMRAP ${Schedule.fmt(ad.date)}${raised ? ' (in use now)' : ''}</td><td>${to}${d > 0 ? ` <span style="color:var(--success)">+${d}</span>` : ''}</td></tr>`;
     })();
     const amraps = pts.filter(p => p.amrap).map(p => `<tr><td>${Schedule.fmt(p.date)}</td><td>${p.w}×${p.r} → e1RM ${p.e}</td></tr>`).join('');
     return `<div class="card-title">Estimated 1RM</div>
@@ -1880,20 +1900,22 @@ const Progress = {
   // (the block-change card applies it) and the first working weights it means.
   amrapReport(record) {
     if (!record || record.block == null || !(record.exercises || []).some(e => (e.sets || []).some(s => s.isAmrap))) return null;
-    const nb = record.block + 1;
+    const b = record.block, nb = b + 1;
     if (nb >= BLOCKS.length) return null;
+    const prog = Store.get('program', {}) || {};
     const sg = Review.suggest(nb);
-    const from = record.maxes || getMaxes(record.block);
-    const f0 = Review.firstSets(nb, from), f1 = Review.firstSets(nb, sg.suggestions);
+    const applied = prog.raisedFrom && prog.raisedFrom.block === b && (prog.blockMaxes || [])[nb];
+    const from = record.maxes || baseMaxes(b), to = applied ? prog.blockMaxes[nb] : sg.suggestions;
+    const after = getBlockAndWeek(record.dayNum || 0).dayInWeek;
+    const n0 = Review.nextSets(b, after, from), n1 = Review.nextSets(b, after, to);
     const goal = {};
     (record.exercises || []).forEach(e => (e.sets || []).forEach(s => { if (s.isAmrap && e.lift) goal[e.lift] = s.goalReps; }));
-    const lifts = ['squat', 'bench', 'deadlift'].filter(l => sg.amrapData[l] && sg.amrapData[l].date === record.date && sg.amrapData[l].block === record.block).map(l => {
+    const lifts = ['squat', 'bench', 'deadlift'].filter(l => sg.amrapData[l] && sg.amrapData[l].date === record.date && sg.amrapData[l].block === b).map(l => {
       const a = sg.amrapData[l];
-      return { lift: l, w: a.weight, r: a.reps, goal: goal[l], e: a.e, from: from[l], to: sg.suggestions[l], cap: l === 'bench' ? 5 : 10, f0: f0[l], f1: f1[l] };
+      return { lift: l, w: a.weight, r: a.reps, goal: goal[l], e: a.e, from: from[l], to: to[l], cap: l === 'bench' ? 5 : 10, n0: n0[l], n1: n1[l] };
     });
     if (!lifts.length) return null;
-    const blockEnd = BLOCKS.slice(0, nb).reduce((t, b) => t + b.weeks * 4, 0);
-    return { next: BLOCKS[nb].name, left: Math.max(0, blockEnd - (record.dayNum + 1)), lifts };
+    return { block: b, next: BLOCKS[nb].name, lifts };
   },
   amrapHtml(a) {
     if (!a) return '';
@@ -1902,15 +1924,16 @@ const Progress = {
       const why = gap <= 0 ? `e1RM is at or below your ${l.from} max, so the max stays (it never goes down)`
         : half > l.cap ? `half the ${gap} lb gap is ${half}, capped at +${l.cap}`
         : `half the ${gap} lb gap, rounded to 5`;
-      const first = l.f1 ? `First ${a.next} ${liftName(l.lift).toLowerCase()}: ${l.f1.sets}×${l.f1.reps} @ <strong>${l.f1.weight}</strong> lb on Day ${l.f1.day}${l.f0 && l.f0.weight !== l.f1.weight ? ` (${l.f0.weight} at the old max)` : ''}` : '';
+      const n = l.n1, nx = n ? `Next ${liftName(l.lift).toLowerCase()}: Day ${n.day}${n.block !== a.block ? ` (${a.next})` : ''}, ${n.sets}×${n.reps} @ <strong>${n.weight}</strong> lb${l.n0 && l.n0.weight !== n.weight ? ` (was ${l.n0.weight})` : ''}` : '';
       return `<div class="mb-8"><div class="text-sm"><strong>${liftName(l.lift)}</strong>: ${l.w}×${l.r}${l.goal ? ` (asked ${l.goal}+)` : ''} → e1RM ${l.e}</div>
         <div class="text-sm">Max ${l.from} → <strong style="color:${up > 0 ? 'var(--success)' : 'var(--text)'}">${l.to}${up > 0 ? ` (+${up})` : ' (no change)'}</strong> <span class="text-dim">· ${why}</span></div>
-        ${first ? `<div class="text-sm text-dim">${first}</div>` : ''}</div>`;
+        ${nx ? `<div class="text-sm text-dim">${nx}</div>` : ''}</div>`;
     }).join('');
     return `<div style="border-top:1px solid var(--surface2);margin-top:10px;padding-top:10px">
       <div class="text-sm" style="font-weight:700;color:var(--warning)">AMRAP test: what changes</div>
       ${rows}
-      <div class="text-sm text-dim">These become your ${a.next} maxes${a.left ? ` after ${a.left} more session${a.left === 1 ? '' : 's'} (the rest of this block is unchanged)` : ' starting next session'}. Every main squat/bench/deadlift weight in ${a.next} is the max × its %, so they all move; accessories don't. You'll confirm (or adjust) on Home when the block starts.</div>
+      <div class="text-sm text-dim">In use from your next workout: the rest of ${BLOCKS[a.block].name} and all of ${a.next} build from these maxes (each main lift is the max × its %). Accessories don't change.</div>
+      <button class="band-btn mt-8" style="padding:8px 10px" onclick="Review.show(${a.block + 1})">Adjust maxes</button>
     </div>`;
   },
   // Strava heart rate for the workout just finished, or a pull button until
@@ -2001,7 +2024,7 @@ const Progress = {
     const prog = Store.get('program', {}) || {};
     const block = getBlockAndWeek(prog.currentDay || 0).block;
     prog.blockMaxes = prog.blockMaxes || [];
-    prog.blockMaxes[block] = { ...getMaxes(block), [lift]: to };
+    prog.blockMaxes[maxSlot(block)] = { ...getMaxes(block), [lift]: to };
     Store.set('program', prog);
     const profile = Store.get('profile', {}) || {};
     profile[lift] = to;
@@ -3185,6 +3208,7 @@ const Workout = {
       prog.currentDay = (prog.currentDay || 0) + 1;
     }
     Store.set('program', prog);
+    if (!d.adhoc) Review.applyAmrap(record); // AMRAP raise applies from the next workout
 
     // Clear active workout
     Store.set('activeWorkout', null);
@@ -3204,7 +3228,7 @@ const Review = {
   // half the gap to it, capped (+5 bench, +10 squat/deadlift), never down.
   suggest(block) {
     const prevBlock = block - 1;
-    const prevMaxes = getMaxes(prevBlock);
+    const prevMaxes = baseMaxes(prevBlock);
 
     // Try to find AMRAP data from last workout of previous block
     const workouts = Store.get('workouts', []);
@@ -3240,6 +3264,47 @@ const Review = {
       }
     });
     return { prevMaxes, amrapData, suggestions };
+  },
+
+  // Right after an AMRAP test: set the next block's maxes from it and use them
+  // from the next workout on (rest of this block included). Idempotent.
+  applyAmrap(record) {
+    if (!record || record.adhoc || record.block == null) return false;
+    const b = record.block, nb = b + 1;
+    const prog = Store.get('program', {}) || {};
+    if (nb >= BLOCKS.length || (prog.blockMaxes || [])[nb]) return false;
+    const sg = this.suggest(nb);
+    if (!['squat', 'bench', 'deadlift'].some(l => sg.amrapData[l] && sg.amrapData[l].block === b)) return false;
+    if (!prog.blockMaxes) prog.blockMaxes = [null, null, null, null];
+    if (!prog.blockMaxes[b]) prog.blockMaxes[b] = { ...baseMaxes(b) };
+    prog.blockMaxes[nb] = { ...sg.suggestions };
+    prog.raisedFrom = { block: b, day: (record.dayNum || 0) + 1, date: record.date };
+    Store.set('program', prog);
+    return true;
+  },
+  // An AMRAP finished before this existed (or on another device): apply it now.
+  catchUp() {
+    const prog = Store.get('program', {}) || {};
+    const cur = getBlockAndWeek(prog.currentDay || 0).block;
+    const ws = Store.get('workouts', []);
+    for (let i = ws.length - 1; i >= Math.max(0, ws.length - 8); i--) {
+      const w = ws[i];
+      if (w.adhoc || w.block == null || !(w.exercises || []).some(e => e.isMain && (e.sets || []).some(s => s.isAmrap))) continue;
+      if (w.block === cur || w.block === cur - 1) this.applyAmrap(w);
+      return;
+    }
+  },
+
+  // The next time each main lift comes up after day `after` of `block`
+  // (rest of the block, then the next one), at the given maxes.
+  nextSets(block, after, maxes) {
+    const out = {};
+    const seq = BLOCKS[block].days.slice(after + 1).map(d => [d, block]).concat(block + 1 < BLOCKS.length ? BLOCKS[block + 1].days.map(d => [d, block + 1]) : []);
+    seq.forEach(([d, b]) => d.main.forEach(m => {
+      if (!m.pct || out[m.lift]) return;
+      out[m.lift] = { day: d.label, block: b, sets: m.sets, reps: m.reps, weight: roundTo5(maxes[m.lift] * m.pct) };
+    }));
+    return out;
   },
 
   // First working sets of the block at the given maxes, one line per lift.
@@ -3283,11 +3348,12 @@ const Review = {
   },
 
   show(block) {
-    const { prevMaxes, amrapData, suggestions } = this.suggest(block);
+    const { prevMaxes, amrapData, suggestions: sug } = this.suggest(block);
+    const suggestions = (Store.get('program', {}) || {}).blockMaxes?.[block] || sug;
 
     let html = `
-      <div class="brand-header"><div class="brand-logo">PH3</div><div><h1>Block Complete!</h1><div class="brand-sub">Max review</div></div></div>
-      <p class="text-dim mb-16">Review your estimated maxes before starting <strong>${BLOCKS[block].name}</strong>. Adjust each lift independently.</p>`;
+      <div class="brand-header"><div class="brand-logo">PH3</div><div><h1>${(Store.get('program', {}) || {}).raisedFrom?.block === block - 1 ? 'AMRAP maxes' : 'Block Complete!'}</h1><div class="brand-sub">Max review</div></div></div>
+      <p class="text-dim mb-16">Review the maxes for the rest of this block and <strong>${BLOCKS[block].name}</strong>. Adjust each lift independently.</p>`;
 
     ['squat', 'bench', 'deadlift'].forEach(lift => {
       const current = prevMaxes[lift];
@@ -4459,7 +4525,7 @@ const Settings = {
     const prog = Store.get('program', {}) || {};
     const { block } = getBlockAndWeek(prog.currentDay || 0);
     if (!prog.blockMaxes) prog.blockMaxes = [null, null, null, null];
-    prog.blockMaxes[block] = {
+    prog.blockMaxes[maxSlot(block)] = {
       squat: parseInt(document.getElementById('set-squat').value) || 0,
       bench: parseInt(document.getElementById('set-bench').value) || 0,
       deadlift: parseInt(document.getElementById('set-deadlift').value) || 0,
