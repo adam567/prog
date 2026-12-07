@@ -1861,6 +1861,7 @@ const Progress = {
       <div class="text-sm text-dim mb-8">${s.adhoc ? `Ad hoc · ${s.duration} min · ${s.adhocSets} set${s.adhocSets === 1 ? '' : 's'} · program unchanged` : `Day ${s.dayLabel} · ${s.duration} min${s.plannedMin ? ` (planned ~${s.plannedMin})` : ''} · session ${s.session} of ${totalDays()}`}</div>
       ${s.adhoc ? (s.adhocLines || []).map(l => `<div class="text-sm">${esc(l)}</div>`).join('') : ''}
       ${lines}
+      ${this.amrapHtml(s.amrap || (!s.adhoc ? this.amrapReport(Store.get('workouts', []).slice(-1)[0]) : null))}
       ${(() => { const w = Store.get('workouts', []).slice(-1)[0]; if (!w || !(w.exercises || []).some(e => (e.sets || []).some(x => x.startedAt))) return ''; const on = History.mode() === 'timeline';
         return `<button class="band-btn mt-8" onclick="History.mode()==='timeline'?History.setMode('exercise'):History.setMode('timeline');Home.render()">${on ? 'Hide timeline' : 'Show timeline'}</button>${on ? `<div class="mt-8">${timelineHtml(w)}</div>` : ''}`; })()}
       ${s.volume && s.volume.total ? `<div class="text-sm mt-8">Total volume: <strong>${fmtVol(s.volume.total)}</strong>${s.volume.bwPart ? ` <span class="text-dim">(incl. ${fmtVol(s.volume.bwPart)} from bodyweight moves)</span>` : ''}</div>` : ''}
@@ -1873,6 +1874,43 @@ const Progress = {
       <div class="text-sm mt-8" style="color:${s.tone === 'warn' ? 'var(--warning)' : 'var(--success)'}">${esc(s.schedule)}</div>
       <div class="text-sm text-dim">This week: lifts ${s.week.lifts}/${s.week.liftGoal} · aerobic ${s.week.aero ?? 0}/${s.week.aeroGoal ?? 150} min · hard ${s.week.hard}/${s.week.hardGoal}</div>
       ${s.cardioAnswered ? '' : this.cardioNudge()}
+    </div>`;
+  },
+  // After an AMRAP test: each rep-out, its e1RM, the next block's max it sets
+  // (the block-change card applies it) and the first working weights it means.
+  amrapReport(record) {
+    if (!record || record.block == null || !(record.exercises || []).some(e => (e.sets || []).some(s => s.isAmrap))) return null;
+    const nb = record.block + 1;
+    if (nb >= BLOCKS.length) return null;
+    const sg = Review.suggest(nb);
+    const from = record.maxes || getMaxes(record.block);
+    const f0 = Review.firstSets(nb, from), f1 = Review.firstSets(nb, sg.suggestions);
+    const goal = {};
+    (record.exercises || []).forEach(e => (e.sets || []).forEach(s => { if (s.isAmrap && e.lift) goal[e.lift] = s.goalReps; }));
+    const lifts = ['squat', 'bench', 'deadlift'].filter(l => sg.amrapData[l] && sg.amrapData[l].date === record.date && sg.amrapData[l].block === record.block).map(l => {
+      const a = sg.amrapData[l];
+      return { lift: l, w: a.weight, r: a.reps, goal: goal[l], e: a.e, from: from[l], to: sg.suggestions[l], cap: l === 'bench' ? 5 : 10, f0: f0[l], f1: f1[l] };
+    });
+    if (!lifts.length) return null;
+    const blockEnd = BLOCKS.slice(0, nb).reduce((t, b) => t + b.weeks * 4, 0);
+    return { next: BLOCKS[nb].name, left: Math.max(0, blockEnd - (record.dayNum + 1)), lifts };
+  },
+  amrapHtml(a) {
+    if (!a) return '';
+    const rows = a.lifts.map(l => {
+      const up = l.to - l.from, gap = l.e - l.from, half = Math.round(gap / 2);
+      const why = gap <= 0 ? `e1RM is at or below your ${l.from} max, so the max stays (it never goes down)`
+        : half > l.cap ? `half the ${gap} lb gap is ${half}, capped at +${l.cap}`
+        : `half the ${gap} lb gap, rounded to 5`;
+      const first = l.f1 ? `First ${a.next} ${liftName(l.lift).toLowerCase()}: ${l.f1.sets}×${l.f1.reps} @ <strong>${l.f1.weight}</strong> lb on Day ${l.f1.day}${l.f0 && l.f0.weight !== l.f1.weight ? ` (${l.f0.weight} at the old max)` : ''}` : '';
+      return `<div class="mb-8"><div class="text-sm"><strong>${liftName(l.lift)}</strong>: ${l.w}×${l.r}${l.goal ? ` (asked ${l.goal}+)` : ''} → e1RM ${l.e}</div>
+        <div class="text-sm">Max ${l.from} → <strong style="color:${up > 0 ? 'var(--success)' : 'var(--text)'}">${l.to}${up > 0 ? ` (+${up})` : ' (no change)'}</strong> <span class="text-dim">· ${why}</span></div>
+        ${first ? `<div class="text-sm text-dim">${first}</div>` : ''}</div>`;
+    }).join('');
+    return `<div style="border-top:1px solid var(--surface2);margin-top:10px;padding-top:10px">
+      <div class="text-sm" style="font-weight:700;color:var(--warning)">AMRAP test: what changes</div>
+      ${rows}
+      <div class="text-sm text-dim">These become your ${a.next} maxes${a.left ? ` after ${a.left} more session${a.left === 1 ? '' : 's'} (the rest of this block is unchanged)` : ' starting next session'}. Every main squat/bench/deadlift weight in ${a.next} is the max × its %, so they all move; accessories don't. You'll confirm (or adjust) on Home when the block starts.</div>
     </div>`;
   },
   // Strava heart rate for the workout just finished, or a pull button until
@@ -1935,7 +1973,7 @@ const Progress = {
       } : {}),
       volume: workoutVolume(record),
       auto, dayLabel: record.dayLabel, duration: record.duration, plannedMin: record.plannedMin, session: (Store.get('program', {}) || {}).currentDay || 0,
-      lifts, maxOffer, rest: t.restPeriods ? `${t.restPeriods - t.restOver} of ${t.restPeriods} (avg ${fmtTime(t.avgRest)})` : '',
+      lifts, maxOffer, amrap: record.adhoc ? null : this.amrapReport(record), rest: t.restPeriods ? `${t.restPeriods - t.restOver} of ${t.restPeriods} (avg ${fmtTime(t.avgRest)})` : '',
       schedule: st.text, tone: st.tone,
       week: { lifts: ws.lifts, liftGoal: p.liftGoal, aero: ws.aero, aeroGoal: p.aeroGoal, hard: ws.hard, hardGoal: p.hardGoal },
     };
