@@ -498,10 +498,10 @@ const BLOCKS = [
           { name: 'Seated Military Press', was: 'OHP / Military Press', reps: '5-7', sets: 2, rir: 3, defaultWeight: 95 },
           { name: 'Bent Row', reps: '6-8', sets: 2, rir: 2, defaultWeight: 115, pair: 'Row+Tri' },
           { name: 'Tricep Extension', reps: '6-8', sets: 5, rir: 1, defaultWeight: 25, pair: 'Row+Tri' },
-          { name: 'Front Squat', reps: '10', sets: 4, rir: 3, defaultWeight: 135 },
+          { name: 'Front Squat', reps: '10', sets: 4, rir: 3, defaultWeight: 135, pair: 'FS+Curl' },
+          { name: 'DB Curl', reps: '6-8', sets: 5, rir: 1, defaultWeight: 35, pair: 'FS+Curl' },
           { name: 'Pullups', reps: '6-8', sets: 3, rir: 2, defaultWeight: 0 },
           { name: 'Pushups', inputType: 'reps_only', reps: 'max', sets: 3, rir: 1, defaultWeight: 0 },
-          { name: 'DB Curl', reps: '6-8', sets: 5, rir: 1, defaultWeight: 35 },
           { name: 'KB Swings (60 lb)', reps: '15-20', sets: 2, rir: null, defaultWeight: 60 },
         ]
       },
@@ -1877,6 +1877,7 @@ const Progress = {
       </div>
       <div class="card"><div class="card-title">Lifts</div>${lifts}</div>
       <div class="card" id="e1rm-card">${E1rm.card()}</div>
+      ${Adherence.card()}
       ${Bodyweight.progressCard()}
       <div class="card"><div class="card-title">This week</div>${Cardio.weekCard(true)}</div>
       <h2 class="mt-16">Workout history</h2>`;
@@ -1892,6 +1893,7 @@ const Progress = {
       <div class="text-sm text-dim mb-8">${s.adhoc ? `Ad hoc · ${s.duration} min · ${s.adhocSets} set${s.adhocSets === 1 ? '' : 's'} · program unchanged` : `Day ${s.dayLabel} · ${s.duration} min${s.plannedMin ? ` (planned ~${s.plannedMin})` : ''} · session ${s.session} of ${totalDays()}`}</div>
       ${s.adhoc ? (s.adhocLines || []).map(l => `<div class="text-sm">${esc(l)}</div>`).join('') : ''}
       ${lines}
+      ${s.adhoc ? '' : Adherence.line(Store.get('workouts', []).slice(-1)[0])}
       ${this.amrapHtml(s.amrap || (!s.adhoc ? this.amrapReport(Store.get('workouts', []).slice(-1)[0]) : null))}
       ${(() => { const w = Store.get('workouts', []).slice(-1)[0]; if (!w || !(w.exercises || []).some(e => (e.sets || []).some(x => x.startedAt))) return ''; const on = History.mode() === 'timeline';
         return `<button class="band-btn mt-8" onclick="History.mode()==='timeline'?History.setMode('exercise'):History.setMode('timeline');Home.render()">${on ? 'Hide timeline' : 'Show timeline'}</button>${on ? `<div class="mt-8">${timelineHtml(w)}</div>` : ''}`; })()}
@@ -2052,6 +2054,188 @@ const Progress = {
   lastSummary() { try { return JSON.parse(localStorage.getItem('ph3__summary')); } catch { return null; } },
 };
 
+// ===================== PLAN VS ACTUAL =====================
+// At the start of a program workout the plan is frozen into the workout
+// (record.plan): every exercise in order with its working sets' weight and
+// reps, including ones cut for time. Finishing compares what was done to it.
+// A planned set scores actual/planned reps x actual/planned weight (capped at
+// 125%); a missed set scores 0. "Effort" = the average over planned sets.
+// Only workouts started after this existed have a plan; older ones are left out.
+const Adherence = {
+  hover: null,
+  snapshot(exercises, minutes) {
+    const open = minutes === 0; // "Open": its extra sets are a bonus, not the plan
+    return {
+      v: 1, minutes: minutes == null ? -1 : minutes,
+      ex: exercises.map(e => ({
+        name: e.name, ...(e.pair ? { pair: e.pair } : {}), ...(e.cutForTime ? { cut: true } : {}),
+        sets: e.sets.filter(s => !s.isWarmup && !s.isBackoff && !(open && s.isExtra)).map(s => ({ w: s.goalWeight || 0, r: s.goalReps })),
+      })),
+    };
+  },
+  goalReps(r) { if (typeof r === 'number') return r; const m = String(r == null ? '' : r).match(/^(\d+)(?:-\d+)?$/); return m ? +m[1] : null; },
+  num(v) { const n = typeof v === 'number' ? v : parseInt(v); return isFinite(n) ? n : null; },
+
+  analyze(w) {
+    if (!w || !w.plan || w.adhoc) return null;
+    const done = {}, first = {};
+    (w.exercises || []).forEach(e => {
+      const work = (e.sets || []).filter(s => !s.isWarmup);
+      (done[e.name] = done[e.name] || []).push(...work);
+      (e.sets || []).forEach(s => { if (s.startedAt && (!first[e.name] || s.startedAt < first[e.name])) first[e.name] = s.startedAt; });
+    });
+    const items = [];
+    let planned = 0, score = 0, setsDone = 0, cutSets = 0;
+    w.plan.ex.forEach((p, idx) => {
+      const sets = done[p.name] || [];
+      const nP = p.sets.length;
+      if (p.cut && !sets.length) { cutSets += nP; items.push({ name: p.name, idx, status: 'cut', nP, nD: 0 }); return; }
+      let sc = 0, wr = [], rd = [];
+      p.sets.forEach((ps, i) => {
+        const s = sets[i];
+        if (!s) return;
+        const g = this.goalReps(ps.r), a = this.num(s.actualReps);
+        const rr = g && a != null ? a / g : 1;
+        const wRatio = ps.w > 0 && s.actualWeight > 0 ? s.actualWeight / ps.w : 1;
+        sc += Math.min(1.25, rr * wRatio);
+        if (ps.w > 0 && s.actualWeight > 0) wr.push(s.actualWeight / ps.w);
+        if (g && a != null) rd.push(a - g);
+      });
+      const nD = sets.length;
+      planned += nP; score += sc; setsDone += Math.min(nD, nP);
+      const avg = xs => xs.length ? xs.reduce((t, x) => t + x, 0) / xs.length : null;
+      const status = !nD ? 'skipped' : nD < nP ? 'short' : nD > nP ? 'over' : 'full';
+      items.push({ name: p.name, idx, status, nP, nD, score: nP ? sc / nP : 1, wRatio: avg(wr), repDiff: avg(rd), planW: (p.sets[0] || {}).w || 0, doneW: (sets.find(s => s.actualWeight > 0) || {}).actualWeight || 0, first: first[p.name] || null });
+    });
+    const inPlan = new Set(w.plan.ex.map(p => p.name));
+    const added = Object.keys(done).filter(n => !inPlan.has(n) && done[n].length).map(n => ({ name: n, nD: done[n].length, first: first[n] || null }));
+    // Order actually done: planned exercises by when their first set started.
+    const ran = items.filter(i => i.first).sort((a, b) => a.first - b.first);
+    ran.forEach((it, k) => { it.pos = k; });
+    return { effort: planned ? score / planned : 1, planned, setsDone, cutSets, items, added, trimmed: w.plan.minutes > 0 && cutSets > 0 };
+  },
+
+  // One-line list of what differed from the plan, worst first.
+  diffs(a, max = 5) {
+    const out = [];
+    a.items.forEach(i => {
+      if (i.status === 'skipped') out.push([0, `skipped ${i.name}`]);
+      else if (i.status === 'short') out.push([1, `${i.name} ${i.nD}/${i.nP} sets`]);
+      else if (i.status === 'over') out.push([3, `${i.name} +${i.nD - i.nP} set${i.nD - i.nP === 1 ? '' : 's'}`]);
+      if (i.wRatio != null && Math.abs(i.wRatio - 1) >= 0.05 && i.planW) out.push([2, `${i.name} ${i.doneW} lb (plan ${i.planW})`]);
+      else if (i.repDiff != null && i.repDiff <= -1) out.push([2, `${i.name} ${Math.round(-i.repDiff * 10) / 10} reps/set short`]);
+    });
+    a.added.forEach(x => out.push([4, `added ${x.name}`]));
+    const s = out.sort((p, q) => p[0] - q[0]).map(x => x[1]);
+    return s.length > max ? [...s.slice(0, max), `${s.length - max} more`] : s;
+  },
+  pct(x) { return Math.round(x * 100) + '%'; },
+  tone(x) { return x >= 0.95 ? 'var(--success)' : x >= 0.8 ? 'var(--warning)' : 'var(--danger)'; },
+  line(w) {
+    const a = this.analyze(w);
+    if (!a) return '';
+    const d = this.diffs(a);
+    return `<div class="text-sm mt-8">Plan: <strong style="color:${this.tone(a.effort)}">${this.pct(a.effort)}</strong> <span class="text-dim">· ${a.setsDone}/${a.planned} planned sets${a.cutSets ? ` · ${a.cutSets} cut for time` : ''}</span>${d.length ? `<br><span class="text-dim">${esc(d.join(' · '))}</span>` : ' <span class="text-dim">· as written</span>'}</div>`;
+  },
+
+  series() {
+    return Store.get('workouts', []).map(w => { const a = this.analyze(w); return a ? { date: w.date, day: w.dayLabel, effort: a.effort, sets: `${a.setsDone}/${a.planned}`, trimmed: a.trimmed } : null; }).filter(Boolean);
+  },
+  chart(pts) {
+    const W = 320, H = 150, L = 34, R = 8, T = 10, B = 22;
+    const vals = pts.map(p => p.effort * 100);
+    const lo = Math.min(50, Math.floor(Math.min(...vals) / 10) * 10), hi = Math.max(110, Math.ceil(Math.max(...vals) / 10) * 10);
+    const n = pts.length, x = i => L + (W - L - R) * (n === 1 ? 0.5 : i / (n - 1));
+    const y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+    const grid = [lo, 100, hi].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--surface2)" stroke-width="1"${v === 100 ? ' stroke-dasharray="4 3"' : ''}/><text x="${L - 4}" y="${(y(v) + 3).toFixed(1)}" text-anchor="end" font-size="9" fill="var(--dim)">${v}%</text>`).join('');
+    const xl = `<text x="${L}" y="${H - 6}" font-size="9" fill="var(--dim)">${Schedule.fmt(pts[0].date)}</text><text x="${W - R}" y="${H - 6}" text-anchor="end" font-size="9" fill="var(--dim)">${Schedule.fmt(pts[n - 1].date)}</text>`;
+    const roll = pts.map((p, i) => { const win = pts.slice(Math.max(0, i - 3), i + 1); return win.reduce((t, q) => t + q.effort, 0) / win.length * 100; });
+    const line = n >= 2 ? `<polyline points="${roll.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')}" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` : '';
+    const dots = pts.map((p, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(vals[i]).toFixed(1)}" r="3.5" fill="var(--dim)" stroke="var(--surface)" stroke-width="2"/>`).join('');
+    let hov = '', read = '';
+    const h = this.hover != null ? pts[this.hover] : null;
+    if (h) {
+      const i = this.hover;
+      hov = `<line x1="${x(i).toFixed(1)}" x2="${x(i).toFixed(1)}" y1="${T}" y2="${H - B}" stroke="var(--dim)" stroke-width="1" stroke-dasharray="3 3"/><circle cx="${x(i).toFixed(1)}" cy="${y(vals[i]).toFixed(1)}" r="5" fill="var(--text)" stroke="var(--surface)" stroke-width="2"/>`;
+      read = `${Schedule.fmt(h.date)} · Day ${esc(h.day)}: <strong>${this.pct(h.effort)}</strong> · ${h.sets} sets${h.trimmed ? ' · trimmed for time' : ''} · 4-workout avg ${Math.round(roll[i])}%`;
+    }
+    this._pts = pts.map((p, i) => x(i) / W);
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;margin-top:8px;touch-action:pan-y" role="img" aria-label="Plan effort per workout" onpointermove="Adherence.pick(event,this)" onclick="Adherence.pick(event,this)">${grid}${xl}${line}${dots}${hov}</svg>
+      <div class="text-sm" style="min-height:1.3em">${read || '<span class="text-dim">Tap the chart for a workout</span>'}</div>
+      <div class="text-sm text-dim"><span><svg width="10" height="10"><circle cx="5" cy="5" r="3.5" fill="var(--dim)"/></svg> workout</span> <span style="margin-left:10px"><svg width="16" height="10"><line x1="1" x2="15" y1="5" y2="5" stroke="var(--primary)" stroke-width="2"/></svg> 4-workout avg</span> <span style="margin-left:10px">dashed = 100% (as written)</span></div>`;
+  },
+  pick(ev, svg) {
+    if (!this._pts || !this._pts.length) return;
+    const r = svg.getBoundingClientRect(), fx = (ev.clientX - r.left) / r.width;
+    let best = 0;
+    this._pts.forEach((p, i) => { if (Math.abs(p - fx) < Math.abs(this._pts[best] - fx)) best = i; });
+    if (best === this.hover) return;
+    this.hover = best;
+    const el = document.getElementById('adh-chart');
+    if (el) el.innerHTML = this.chart(this.series());
+  },
+
+  // Patterns across the last few workouts of one program day: the on-the-fly
+  // changes you keep making, which are the plan changes worth making.
+  dayTrends(label, N = 6) {
+    const ws = Store.get('workouts', []).filter(w => w.plan && !w.adhoc && w.dayLabel === label).slice(-N);
+    const as = ws.map(w => this.analyze(w));
+    const n = as.length, out = [];
+    if (n < 2) return { n, out };
+    const need = k => k >= 2 && k >= n / 2;
+    const names = [...new Set(as.flatMap(a => a.items.map(i => i.name)))];
+    names.forEach(name => {
+      const it = as.map(a => a.items.find(i => i.name === name)).filter(i => i && i.status !== 'cut');
+      if (!it.length) return;
+      const k = it.length;
+      const sk = it.filter(i => i.status === 'skipped').length;
+      if (need(sk)) { out.push({ sev: 0, text: `${name}: skipped in ${sk} of ${k}. Drop it from Day ${label}, or move it earlier?` }); return; }
+      const doneIt = it.filter(i => i.nD);
+      const short = doneIt.filter(i => i.nD < i.nP);
+      if (need(short.length)) { const avg = short.reduce((t, i) => t + i.nD, 0) / short.length; out.push({ sev: 1, text: `${name}: usually ${Math.round(avg * 10) / 10} of ${short[0].nP} sets (${short.length} of ${k}). Plan ${Math.round(avg)}?` }); }
+      const over = doneIt.filter(i => i.nD > i.nP);
+      if (need(over.length)) out.push({ sev: 3, text: `${name}: extra sets in ${over.length} of ${k} (avg ${Math.round(over.reduce((t, i) => t + i.nD, 0) / over.length * 10) / 10} vs ${over[0].nP} planned). Add them to the plan?` });
+      const light = doneIt.filter(i => i.wRatio != null && i.wRatio <= 0.95), heavy = doneIt.filter(i => i.wRatio != null && i.wRatio >= 1.05);
+      if (need(light.length)) out.push({ sev: 2, text: `${name}: lighter than planned in ${light.length} of ${k} (last ${light[light.length - 1].doneW} vs ${light[light.length - 1].planW} lb).` });
+      if (need(heavy.length)) out.push({ sev: 3, text: `${name}: heavier than planned in ${heavy.length} of ${k} (last ${heavy[heavy.length - 1].doneW} vs ${heavy[heavy.length - 1].planW} lb). Raise the plan?` });
+      const repsShort = doneIt.filter(i => i.repDiff != null && i.repDiff <= -1);
+      if (need(repsShort.length)) out.push({ sev: 2, text: `${name}: reps short of the goal in ${repsShort.length} of ${k}. Weight too heavy, or rep goal too high?` });
+      // Order: where it lands among the planned exercises you actually did.
+      const plannedRank = a => { const did = a.items.filter(i => i.pos != null).sort((p, q) => p.idx - q.idx); return did.findIndex(i => i.name === name); };
+      const shifts = as.map(a => { const i = a.items.find(x => x.name === name); return i && i.pos != null ? i.pos - plannedRank(a) : null; }).filter(v => v != null);
+      const early = shifts.filter(s => s <= -2).length, late = shifts.filter(s => s >= 2).length;
+      if (need(early)) out.push({ sev: 3, text: `${name}: done earlier than planned in ${early} of ${shifts.length}. Move it up?` });
+      else if (need(late)) out.push({ sev: 3, text: `${name}: done later than planned in ${late} of ${shifts.length}. Move it down?` });
+    });
+    // Added on the fly in most of them.
+    const addedNames = [...new Set(as.flatMap(a => a.added.map(x => x.name)))];
+    addedNames.forEach(nm => { const k = as.filter(a => a.added.some(x => x.name === nm)).length; if (need(k)) out.push({ sev: 3, text: `${nm}: added in ${k} of ${n}. Put it in the Day ${label} plan?` }); });
+    // Fatigue: back half of the plan vs front half.
+    const halves = as.map(a => { const it = a.items.filter(i => i.status !== 'cut'); const m = Math.ceil(it.length / 2); const av = xs => xs.length ? xs.reduce((t, i) => t + (i.score || 0), 0) / xs.length : null; return [av(it.slice(0, m)), av(it.slice(m))]; }).filter(h => h[0] != null && h[1] != null);
+    if (halves.length >= 2) {
+      const f = halves.reduce((t, h) => t + h[0], 0) / halves.length, b = halves.reduce((t, h) => t + h[1], 0) / halves.length;
+      if (f - b >= 0.15) out.push({ sev: 1, text: `The back half of Day ${label} falls off: ${this.pct(b)} vs ${this.pct(f)} for the front half. Trim it, or move the exercises you care about earlier?` });
+    }
+    return { n, out: out.sort((p, q) => p.sev - q.sev) };
+  },
+
+  card() {
+    const pts = this.series();
+    if (!pts.length) return `<div class="card"><div class="card-title">Plan vs actual</div><div class="text-sm text-dim">Starts with your next program workout: each one is compared to the plan it started with (skipped exercises, sets, weights, reps, order).</div></div>`;
+    const last = pts.slice(-4), prev = pts.slice(-8, -4);
+    const av = xs => xs.reduce((t, p) => t + p.effort, 0) / xs.length;
+    const head = `Last ${last.length}: <strong style="color:${this.tone(av(last))}">${this.pct(av(last))}</strong>` + (prev.length >= 2 ? ` <span class="text-dim">· the ${prev.length} before: ${this.pct(av(prev))}</span>${av(last) < av(prev) - 0.05 ? ' <span style="color:var(--warning)">▼ sliding</span>' : av(last) > av(prev) + 0.05 ? ' <span style="color:var(--success)">▲</span>' : ''}` : '');
+    const days = [...new Set(BLOCKS.flatMap(b => b.days.map(d => d.label)))];
+    const tr = days.map(l => ({ l, ...this.dayTrends(l) })).filter(t => t.n);
+    const trHtml = tr.map(t => `<div class="mt-8"><div class="text-sm" style="font-weight:700">Day ${t.l} <span class="text-dim" style="font-weight:400">· last ${t.n} with a plan</span></div>${t.n < 2 ? '<div class="text-sm text-dim">Patterns show after 2 workouts.</div>' : t.out.length ? t.out.map(o => `<div class="text-sm">• ${esc(o.text)}</div>`).join('') : '<div class="text-sm text-dim">No repeating changes. The plan fits.</div>'}</div>`).join('');
+    return `<div class="card"><div class="card-title">Plan vs actual</div>
+      <div class="text-sm">${head}</div>
+      <div id="adh-chart">${this.chart(pts)}</div>
+      <div class="text-sm text-dim mt-8">Effort = each planned working set's reps and weight vs plan; a missed set counts 0. Cut-for-time exercises don't count against you.</div>
+      ${trHtml}</div>`;
+  },
+};
+
 // ===================== FORGOTTEN-WORKOUT GUARD =====================
 // 45 min with no set activity -> "Still working out?" banner; no answer in
 // 5 min -> finish it. If the app was closed the whole time, finish on next
@@ -2187,6 +2371,7 @@ const Workout = {
 
     // Load previous accessory weights from history
     this.loadPreviousWeights();
+    this.data.plan = Adherence.snapshot(this.data.exercises, minutes);
 
     this.save();
     Timer.reset();
@@ -3173,6 +3358,7 @@ const Workout = {
       timer: timerSummary,
       minutes: d.minutes || 0,
       plannedMin: d.plannedMin || 0,
+      ...(d.plan && !d.adhoc ? { plan: d.plan } : {}),
       bodyweight: Store.get('profile', {}).bodyweight || 0,
       exercises: d.exercises.filter(e => !e.skipped || e.sets.some(s => s.done)).map(e => ({
         name: e.name,
@@ -4423,6 +4609,7 @@ const History = {
           <div id="hrv-${wi}"></div>`;
       }
 
+      if (w.plan) html += Adherence.line(w).replace('mt-8', 'mb-8');
       const canTl = (w.exercises || []).some(e => (e.sets || []).some(st => st.startedAt));
       if (canTl) html += `<div class="row gap-8 mb-8">${[['exercise', 'By exercise'], ['timeline', 'Timeline']].map(([m, l]) => `<button class="band-btn ${this.mode() === m ? 'active' : ''}" onclick="History.setMode('${m}')">${l}</button>`).join('')}</div>`;
       if (canTl && this.mode() === 'timeline') html += timelineHtml(w);
