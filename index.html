@@ -917,7 +917,22 @@ const Timer = {
   periods: [],       // { type: 'work'|'rest', duration: seconds }
   periodStart: null,  // timestamp when current period started
 
-  start(mode) {
+  // Kept in localStorage so the clock survives the browser killing the page
+  // (swiping the app away): on return it carries on from where it was.
+  save() {
+    try { localStorage.setItem('ph3__timer', JSON.stringify({ state: this.state, periodStart: this.periodStart, periods: this.periods, workout: typeof Workout !== 'undefined' && Workout.data ? Workout.data.startTime : null })); } catch {}
+  },
+  // Resume the saved clock for this workout; false if there is none to resume.
+  resume() {
+    let t; try { t = JSON.parse(localStorage.getItem('ph3__timer')); } catch {}
+    if (!t || t.state === 'idle' || !t.periodStart || !Workout.data || t.workout !== Workout.data.startTime) return false;
+    this.periods = t.periods || [];
+    this.state = 'idle';
+    this.start(t.state, t.periodStart);
+    return true;
+  },
+
+  start(mode, since) {
     // Log the previous period if there was one
     if (this.state !== 'idle' && this.periodStart) {
       const dur = Math.round((Date.now() - this.periodStart) / 1000);
@@ -926,9 +941,12 @@ const Timer = {
       }
     }
     this.state = mode;
-    this.seconds = 0;
-    this.lastNudge = -1;
-    this.periodStart = Date.now();
+    this.periodStart = since || Date.now();
+    this.seconds = Math.floor((Date.now() - this.periodStart) / 1000);
+    // Resumed past the limit: don't buzz on return, wait for the next 30 s mark.
+    const lim = Store.get('profile', {}).nudge || 120;
+    this.lastNudge = since && mode === 'resting' && this.seconds >= lim ? Math.floor((this.seconds - lim) / 30) : -1;
+    this.save();
     this.updateUI();
     this.keepAwake();
     if (this.interval) clearInterval(this.interval);
@@ -981,6 +999,7 @@ const Timer = {
     this.state = 'idle';
     if (this.interval) clearInterval(this.interval);
     this.interval = null;
+    this.save();
     this.releaseAwake();
     document.getElementById('timer-bar').style.display = 'none';
   },
@@ -988,6 +1007,7 @@ const Timer = {
   reset() {
     this.periods = [];
     this.periodStart = null;
+    this.save();
   },
 
   show() {
@@ -3128,7 +3148,7 @@ const Workout = {
     d.exercises.forEach(ex => { if (ex.name === 'Box Jumps' && !ex.inputType) Object.assign(ex, { inputType: 'reps_only', tag: '30″ box' }); });
     if (d.activeSet && d.activeSet.startTime && d.exercises[d.activeSet.ei]) {
       this.activeSet = { ...d.activeSet };
-      Timer.start('working');
+      if (Timer.state !== 'working') Timer.start('working', d.activeSet.startTime);
       this.runActive();
     }
     if (d.emom && d.exercises[d.emom.ei]) { this.emom = { ...d.emom }; this.runEmom(); }
@@ -5061,7 +5081,7 @@ const App = {
       if (active.pausedAt) Workout.showPaused();
       else {
         Timer.show();
-        Timer.start('resting');
+        if (!Timer.resume()) Timer.start('resting');
         Workout.restoreActive();
       }
       Nav.current = 'workout';
