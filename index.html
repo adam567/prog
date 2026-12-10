@@ -663,12 +663,12 @@ const BLOCKS = [
 
 // Kettlebell work (60 lb unless noted; the light bell is 40 lb) added to each training block, not the taper.
 // A: swing finisher for conditioning. B: carry for grip/trunk. C: goblet squat
-// volume. D: clean & press for shoulders and hips.
+// volume. D: pushups (replaced KB clean & press).
 const KB_ADDONS = {
   A: [{ name: 'KB Swing (60 lb), EMOM', reps: '10', sets: 5, rir: null, defaultWeight: 60 }],
   B: [{ name: 'KB Suitcase Carry (60 lb)', reps: '1 lap/side', sets: 3, rir: null, defaultWeight: 60 }],
   C: [{ name: 'KB Goblet Squat (60 lb)', reps: '10', sets: 2, rir: 3, defaultWeight: 60 }],
-  D: [{ name: 'KB Clean & Press (40 lb)', reps: '5/side', sets: 3, rir: 2, defaultWeight: 40 }],
+  D: [{ name: 'Pushups', inputType: 'reps_only', reps: 'max', sets: 3, rir: 1, defaultWeight: 0 }],
 };
 BLOCKS.slice(0, 3).forEach(b => b.days.forEach(d => {
   (KB_ADDONS[d.label] || []).forEach(a => { if (!d.acc.some(x => x.name.startsWith(a.name.split(' (')[0]))) d.acc.push(a); });
