@@ -4234,6 +4234,8 @@ const HrView = {
     return gym.find(g => g.date === w.date);
   },
 
+  // Open the chart if it isn't already (render() and the post-workout card both ask).
+  open(wi) { const el = document.getElementById('hrv-' + wi); if (el && !el.innerHTML) this.toggle(wi); },
   async toggle(wi) {
     const el = document.getElementById('hrv-' + wi);
     if (!el) return;
@@ -4614,7 +4616,7 @@ const History = {
   openHr(wi) {
     Nav.go('history');
     setTimeout(() => {
-      HrView.toggle(wi);
+      HrView.open(wi);
       const el = document.getElementById('hrv-' + wi);
       if (el) (el.closest('.card') || el).scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 50);
@@ -4663,6 +4665,9 @@ const History = {
       html += `</div>`;
     });
     el.innerHTML = html;
+    // The latest workout's heart-rate chart opens by itself once Strava has it.
+    const li = workouts.length - 1, lg = HrView.match(workouts[li], gym);
+    if (lg && lg.hr && lg.startUtc) HrView.open(li);
   },
   // "By exercise" or "Timeline" for every workout card; remembered on this phone.
   mode() { try { return localStorage.getItem('ph3__histMode') || 'exercise'; } catch { return 'exercise'; } },
