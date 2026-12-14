@@ -1177,6 +1177,10 @@ const Home = {
         </div>`;
     }
 
+    // One big Strava pull, so new runs and lifts land without a trip to Cardio.
+    const sv = Strava.status;
+    if (sv && sv.configured && sv.connected) html += `<button class="btn btn-primary mb-8" style="font-size:1.2rem;padding:18px 24px" ${Strava.busy ? 'disabled' : ''} onclick="Strava.pull()">${Strava.busy ? 'Pulling…' : 'Pull from Strava'}</button>${Strava.msg ? `<div class="text-sm text-dim text-center mb-8">${esc(Strava.msg)}</div>` : ''}`;
+
     // Current maxes
     html += `<div class="card">
       <div class="row mb-8" style="align-items:center"><div class="card-title flex-1" style="margin:0">Working Maxes</div><button class="btn-xs btn-outline" onclick="E1rm.open()">e1RM history</button></div>
@@ -4440,7 +4444,7 @@ const Strava = {
     try { const r = await Sync.api('GET', '/api/strava/status'); this.status = r.ok ? await r.json() : null; }
     catch { this.status = null; }
     this.renderCard();
-    if (Nav.current === 'home' && Progress.lastSummary()) Home.render(); // summary card's Strava row
+    if (Nav.current === 'home') Home.render(); // Pull button and the summary card's Strava row
   },
   async connect() {
     try {
