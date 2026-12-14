@@ -4469,6 +4469,18 @@ const Strava = {
     const c = cardio.find(x => x.id === id);
     if (c) return c.deleted ? 'ignore' : c.type;
     if (gym.some(x => x.id === id)) return 'gym';
+    return this.guess(a);
+  },
+  // Default for a newly pulled activity. The name's hints win over Strava's sport, since
+  // treadmill and rope sessions are often saved as a generic "Workout".
+  guess(a) {
+    const n = a.name || '';
+    if (/sprint/i.test(n)) return 'sprint';
+    if (/\b(ph3|gym)\b/i.test(n)) return 'gym';
+    if (/incline/i.test(n)) return 'incline';
+    if (/jump ?rope|\brope\b/i.test(n)) return 'rope';
+    if (/treadmill|\bjog/i.test(n)) return 'z2-tread';
+    if (/\b(walk|hike)/i.test(n)) return 'walk';
     return STRAVA_GYM.includes(a.sport) ? 'gym' : this.sportType(a.sport);
   },
   // Put an activity in its bucket (and out of the others). Returns 'cardio'/'gym' when newly added.
@@ -4737,7 +4749,7 @@ const Settings = {
     if (!s) { st.textContent = 'Could not reach the server.'; b.innerHTML = ''; return; }
     if (!s.configured) { st.innerHTML = 'Not set up yet. The server needs a Strava API app (one-time step on strava.com).'; b.innerHTML = ''; return; }
     if (s.connected) {
-      st.innerHTML = `Connected${s.athlete ? ' as ' + esc(s.athlete) : ''}. Runs and walks go to Cardio; "Workout" / "Weight Training" attach to that day's lift.`;
+      st.innerHTML = `Connected${s.athlete ? ' as ' + esc(s.athlete) : ''}. Named hints decide: "Sprints" counts as a hard sprint session, "PH3" or "Gym" attaches to that day's lift, and "Treadmill", "Jog", "Walk" or "Jump Rope" go to Cardio. Anything else goes by Strava's sport type.`;
       b.innerHTML = `<button class="btn btn-outline btn-sm flex-1" onclick="Nav.go('cardio');Strava.pull()">Pull now</button><button class="btn btn-outline btn-sm flex-1" onclick="Strava.disconnect()">Disconnect</button>`;
     } else {
       st.textContent = 'Ready to connect.';
