@@ -308,6 +308,16 @@ input:focus,select:focus{outline:none;border-color:var(--primary)}
     <button class="btn btn-outline btn-sm" onclick="Settings.z2FromMax()">Set Zone 2 to 60–70% of max</button>
   </div>
   <div class="card mt-16">
+    <div class="card-title">Time Off</div>
+    <p class="text-dim text-sm mb-8">Vacation or travel. Off days pause the 13-week schedule (it ends later instead of you falling behind), and a week with time off can't break your streak. A workout you do anyway still counts.</p>
+    <div id="off-list" class="mb-8"></div>
+    <div class="row gap-8">
+      <div class="flex-1 input-group"><label>First day off</label><input type="date" id="off-from"></div>
+      <div class="flex-1 input-group"><label>Last day off</label><input type="date" id="off-to"></div>
+    </div>
+    <button class="btn btn-outline btn-sm" onclick="TimeOff.add()">Add time off</button>
+  </div>
+  <div class="card mt-16">
     <div class="card-title">Cloud Sync</div>
     <p class="text-sm mb-8" id="sync-status"></p>
     <button class="btn btn-outline btn-sm" onclick="Sync.syncNow(true)">Sync now</button>
@@ -1792,6 +1802,37 @@ const Planner = {
   },
 };
 
+// ===================== TIME OFF =====================
+// Planned breaks (vacation, travel): profile.timeOff = [{ from, to }] (dates
+// inclusive). Off days pause the 13-week calendar, and a week with any off day
+// can't break the weekly streak (it still counts if you hit it anyway).
+// Workouts logged on an off day count as normal.
+const TimeOff = {
+  ranges() { return (((Store.get('profile', {}) || {}).timeOff) || []).filter(r => r && r.from && r.to && r.from <= r.to).sort((a, b) => a.from < b.from ? -1 : 1); },
+  rangeOf(d, rs = this.ranges()) { return rs.find(r => d >= r.from && d <= r.to) || null; },
+  isOff(d, rs) { return !!this.rangeOf(d, rs); },
+  daysIn(ws, n = 7) { const rs = this.ranges(); let c = 0; for (let i = 0; i < n; i++) if (this.isOff(addDays(ws, i), rs)) c++; return c; },
+  // Next break starting within `days` days (not one already under way).
+  upcoming(days = 14) { const t = localDate(), lim = addDays(t, days); return this.ranges().find(r => r.from > t && r.from <= lim) || null; },
+  label(r) { return `${Schedule.fmt(r.from)}${r.to !== r.from ? ' – ' + Schedule.fmt(r.to) : ''}`; },
+  save(list) { const profile = Store.get('profile', {}) || {}; profile.timeOff = list; Store.set('profile', profile); },
+  add() {
+    const from = document.getElementById('off-from').value, to = document.getElementById('off-to').value || from;
+    if (!from) { toast('Pick a start date'); return; }
+    if (to < from) { toast('End date is before the start'); return; }
+    this.save(this.ranges().concat([{ from, to }]));
+    toast(`Time off saved: ${this.label({ from, to })}`);
+    this.renderSettings();
+  },
+  remove(i) { const l = this.ranges(); l.splice(i, 1); this.save(l); this.renderSettings(); },
+  renderSettings() {
+    const el = document.getElementById('off-list');
+    if (!el) return;
+    const t = localDate();
+    el.innerHTML = this.ranges().map((r, i) => `<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--surface2)"><span>${this.label(r)} <span class="text-dim text-sm">· ${Math.round((parseLocal(r.to) - parseLocal(r.from)) / 86400000) + 1} days${r.to < t ? ' · past' : r.from <= t ? ' · now' : ''}</span></span><button class="skip-btn" aria-label="Remove" onclick="TimeOff.remove(${i})">✕</button></div>`).join('') || '<div class="text-sm text-dim">None planned.</div>';
+  },
+};
+
 // ===================== PH3 SCHEDULE =====================
 // 13 calendar weeks, 4 sessions a week, starting on a Monday. Week N of the
 // program is a fixed date range; sessions inside a week are flexible.
@@ -1810,9 +1851,30 @@ const Schedule = {
     const prog = Store.get('program', {}) || {};
     return prog.schedStart || this.firstSession() || localDate();
   },
-  end() { return addDays(this.start(), 13 * 7 - 1); },
-  weekRange(n) { const a = addDays(this.start(), 7 * (n - 1)); return [a, addDays(a, 6)]; },
-  calendarWeek() { const d = daysSince(this.start()); return d < 0 ? 0 : Math.floor(d / 7) + 1; },
+  // Program days skip time off: dateAt(k) is the k-th (0-based) training-
+  // calendar day from the start, effDays(d) how many of them come before d.
+  dateAt(k) {
+    const rs = TimeOff.ranges();
+    let d = this.start(), n = 0;
+    for (let i = 0; i < 2000; i++) { if (!TimeOff.isOff(d, rs)) { if (n === k) return d; n++; } d = addDays(d, 1); }
+    return d;
+  },
+  effDays(date) {
+    const rs = TimeOff.ranges();
+    let n = 0;
+    for (let d = this.start(); d < date; d = addDays(d, 1)) if (!TimeOff.isOff(d, rs)) n++;
+    return n;
+  },
+  end() { return this.dateAt(13 * 7 - 1); },
+  weekRange(n) { return [this.dateAt(7 * (n - 1)), this.dateAt(7 * n - 1)]; },
+  calendarWeek() { return daysSince(this.start()) < 0 ? 0 : Math.floor(this.effDays(localDate()) / 7) + 1; },
+  // Short note about time off now or coming up, for the status line.
+  offNote() {
+    const now = TimeOff.rangeOf(localDate());
+    if (now) return `Time off through ${this.fmt(now.to)}: schedule paused`;
+    const up = TimeOff.upcoming();
+    return up ? `Time off ${TimeOff.label(up)} coming up: the schedule pauses then` : '';
+  },
   blockRanges() {
     let w = 1;
     return BLOCKS.map(b => { const r = { name: b.name, from: w, to: w + b.weeks - 1 }; w += b.weeks; return r; });
@@ -1832,6 +1894,7 @@ const Schedule = {
     const behind = dueByLastWeek - done;
     const weeksLeft = 13 - cw + 1;
     const projected = addDays(this.end(), Math.ceil(behind / this.WEEKLY) * 7);
+    if (TimeOff.isOff(localDate())) return { done, cw, text: `${behind} session${behind === 1 ? '' : 's'} behind going into time off`, tone: 'dim' };
     return { done, cw, text: `${behind} session${behind === 1 ? '' : 's'} behind · ${left} to catch up this week (${weeksLeft} weeks left) · at this pace ends ~${this.fmt(projected)}`, tone: 'warn' };
   },
   homeCard(dayNum, absWeek, blockDef) {
@@ -1847,6 +1910,7 @@ const Schedule = {
         <span class="text-sm text-dim">${br ? `weeks ${br.from}–${br.to}, ends ${this.fmt(this.weekRange(br.to)[1])}` : ''}</span>
       </div>
       <div class="text-sm mt-8" style="color:${color}">${cw && cw !== absWeek && st.tone !== 'dim' ? `Calendar week ${cw} · ` : ''}${st.text}</div>
+      ${this.offNote() ? `<div class="text-sm" style="color:var(--accent)">${this.offNote()}</div>` : ''}
       <div class="text-sm text-dim">Program: ${this.fmt(this.start())} → ${this.fmt(this.end())}${this.started() ? '' : ' (if you start today)'}</div>
     </div>`;
   },
@@ -1897,6 +1961,7 @@ const Progress = {
         <div class="card-title">PH3 progress</div>
         <div class="text-sm">${Schedule.fmt(Schedule.start())} → ${Schedule.fmt(Schedule.end())} · session ${prog.currentDay || 0} of ${totalDays()}</div>
         <div class="text-sm" style="color:${color}">${st.text}</div>
+        ${Schedule.offNote() ? `<div class="text-sm" style="color:var(--accent)">${Schedule.offNote()}</div>` : ''}
         ${grid}
       </div>
       <div class="card"><div class="card-title">Lifts</div>${lifts}</div>
@@ -3725,7 +3790,7 @@ const Cardio = {
   },
   pace(done, goal, unit) {
     if (unit === 'min') return this.aeroPace(done, goal);
-    if (this._warm && done < goal) return '<span class="text-dim">Warm-up week: pacing starts Monday</span>';
+    if (this._warm && done < goal) return `<span class="text-dim">${this._off ? 'Time off this week: no pacing, the streak is safe' : 'Warm-up week: pacing starts Monday'}</span>`;
     const dayIdx = daysSince(weekStart(localDate())); // 0 = Monday
     const daysLeft = 6 - dayIdx;                      // after today
     if (done >= goal) return '<span style="color:var(--success)">Done for the week</span>';
@@ -3745,6 +3810,9 @@ const Cardio = {
     const start = (Store.get('program', {}) || {}).startDate;
     return !!start && start > ws && start < addDays(ws, 7);
   },
+  // Weeks that can't break the streak: the program's partial first week, and
+  // any week with planned time off in it.
+  isExcused(ws) { return this.isPartial(ws) || TimeOff.daysIn(ws) > 0; },
   weekHit(ws) {
     const p = this.prefs(ws), st = this.weekStats(ws);
     return st.aero >= p.aeroGoal && st.hard >= p.hardGoal && st.lifts >= p.liftGoal;
@@ -3753,14 +3821,15 @@ const Cardio = {
   streak() {
     let ws = weekStart(localDate()), n = 0;
     if (this.weekHit(ws)) n++;
-    for (let i = 0; i < 104; i++) { ws = addDays(ws, -7); if (this.weekHit(ws)) n++; else if (!this.isPartial(ws)) break; }
+    for (let i = 0; i < 104; i++) { ws = addDays(ws, -7); if (this.weekHit(ws)) n++; else if (!this.isExcused(ws)) break; }
     return n;
   },
   // cardioOnly (the Cardio tab): aerobic + hard only. Lifting, the streak and
   // the week picker live on Home, where all three targets are scored together.
   weekCard(compact, cardioOnly) {
     const ws = weekStart(localDate()), p = this.prefs(ws), s = this.weekStats(ws), st = this.streak();
-    if (this.isPartial(ws)) this._warm = true; else this._warm = false;
+    this._warm = this.isExcused(ws);
+    this._off = !this.isPartial(ws) && TimeOff.daysIn(ws) > 0;
     const bar = (v, g, color) => `<div class="progress-bar"><div class="progress-fill" style="width:${Math.min(100, Math.round(100 * v / g))}%;background:${color}"></div></div>`;
     return `
       <div class="goal-row"><span class="text-dim text-sm">Aerobic${compact ? '' : ` (${p.z2Low}+ bpm)`}</span><span><span class="big">${s.aero}</span> / ${p.aeroGoal} min</span></div>
@@ -3795,7 +3864,7 @@ const Cardio = {
     };
     const row = (label, v, g, unit, d) => `<div class="goal-row" style="margin-top:6px"><span class="text-dim text-sm">${label}</span><span><strong style="color:${v >= g ? 'var(--success)' : 'var(--text)'}">${v}</strong> / ${g}${unit}</span></div><div class="text-sm" style="text-align:right">${d}</div>`;
     return `<div style="border-top:1px solid var(--surface2);margin-top:12px;padding-top:10px">
-      <div class="text-sm" style="font-weight:700">Last week <span class="text-dim" style="font-weight:400">· ${fmt(from)} – ${fmt(to)}</span></div>
+      <div class="text-sm" style="font-weight:700">Last week <span class="text-dim" style="font-weight:400">· ${fmt(from)} – ${fmt(to)}${TimeOff.daysIn(from) ? ` · ${TimeOff.daysIn(from)} day${TimeOff.daysIn(from) === 1 ? '' : 's'} off, not held against the streak` : ''}</span></div>
       ${row('Aerobic', now.aero, p.aeroGoal, ' min', delta(now.aero, prev.aero, ' min'))}
       ${row('Hard sessions', now.hard, p.hardGoal, '', delta(now.hard, prev.hard, ''))}
       ${cardioOnly ? '' : row('Lifting sessions', now.lifts, p.liftGoal, '', delta(now.lifts, prev.lifts, ''))}
@@ -3813,10 +3882,19 @@ const Cardio = {
     const start = (Store.get('program', {}) || {}).startDate;
     if (!start || start >= ws) return false;
     const last = addDays(ws, -7);
-    if (!this.isPartial(last) && start <= last && !this.weekHit(last)) return true;
+    if (TimeOff.daysIn(ws) > 0) return false; // still on (or starting) a break
+    if (this.backFromBreak()) return true;     // a choice, not a "got away from you"
+    if (!this.isExcused(last) && start <= last && !this.weekHit(last)) return true;
     const dates = this.list().map(c => c.date).concat(Store.get('workouts', []).map(w => w.date)).sort();
-    return dates.length > 0 && daysSince(dates[dates.length - 1]) >= 8;
+    if (!dates.length) return false;
+    // Idle days not counting time off.
+    const rs = TimeOff.ranges();
+    let idle = 0;
+    for (let d = addDays(dates[dates.length - 1], 1); d < localDate(); d = addDays(d, 1)) if (!TimeOff.isOff(d, rs)) idle++;
+    return idle >= 7;
   },
+  // First week back after 4+ days of time off.
+  backFromBreak() { return TimeOff.daysIn(addDays(weekStart(localDate()), -7)) >= 4; },
   PLANS: [
     { key: 'full',   name: 'Full week',          desc: 'Normal targets. Just go.' },
     { key: 'light',  name: 'Lighter week',       desc: 'About half' },
@@ -3842,7 +3920,7 @@ const Cardio = {
   pickerHtml() {
     const comeback = this.needsComeback();
     let h = `<div style="margin-top:12px;padding:12px;background:var(--surface2);border-radius:10px" onclick="event.stopPropagation()">
-      <div style="font-weight:700;margin-bottom:4px">${comeback ? 'Last week got away from you. How do you want to pick it up?' : 'Plan for this week'}</div>
+      <div style="font-weight:700;margin-bottom:4px">${comeback ? (this.backFromBreak() ? 'Welcome back. How do you want to ease in?' : 'Last week got away from you. How do you want to pick it up?') : 'Plan for this week'}</div>
       <div class="text-sm text-dim mb-8">Your choice sets this week's targets. Hitting them keeps the streak going.</div>`;
     this.PLANS.forEach(pl => {
       h += `<button class="btn btn-outline btn-sm mb-8" style="width:100%;justify-content:space-between;text-align:left" onclick="Cardio.choosePlan('${pl.key}')">
@@ -4747,6 +4825,7 @@ const Settings = {
     document.getElementById('set-aerogoal').value = p.aeroGoal;
     document.getElementById('set-hardgoal').value = p.hardGoal;
     document.getElementById('set-liftgoal').value = p.liftGoal;
+    TimeOff.renderSettings();
     Sync.setState(Sync.state);
     this.renderStrava();
     Strava.refreshStatus().then(() => this.renderStrava());
