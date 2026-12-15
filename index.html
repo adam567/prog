@@ -308,16 +308,6 @@ input:focus,select:focus{outline:none;border-color:var(--primary)}
     <button class="btn btn-outline btn-sm" onclick="Settings.z2FromMax()">Set Zone 2 to 60–70% of max</button>
   </div>
   <div class="card mt-16">
-    <div class="card-title">Time Off</div>
-    <p class="text-dim text-sm mb-8">Vacation or travel. Off days pause the 13-week schedule (it ends later instead of you falling behind), and a week with time off can't break your streak. A workout you do anyway still counts.</p>
-    <div id="off-list" class="mb-8"></div>
-    <div class="row gap-8">
-      <div class="flex-1 input-group"><label>First day off</label><input type="date" id="off-from"></div>
-      <div class="flex-1 input-group"><label>Last day off</label><input type="date" id="off-to"></div>
-    </div>
-    <button class="btn btn-outline btn-sm" onclick="TimeOff.add()">Add time off</button>
-  </div>
-  <div class="card mt-16">
     <div class="card-title">Cloud Sync</div>
     <p class="text-sm mb-8" id="sync-status"></p>
     <button class="btn btn-outline btn-sm" onclick="Sync.syncNow(true)">Sync now</button>
@@ -1816,20 +1806,61 @@ const TimeOff = {
   upcoming(days = 14) { const t = localDate(), lim = addDays(t, days); return this.ranges().find(r => r.from > t && r.from <= lim) || null; },
   label(r) { return `${Schedule.fmt(r.from)}${r.to !== r.from ? ' – ' + Schedule.fmt(r.to) : ''}`; },
   save(list) { const profile = Store.get('profile', {}) || {}; profile.timeOff = list; Store.set('profile', profile); },
+  open: false,
+  toggle() { this.open = !this.open; App.refresh(); },
+  overlaps(a, b, list = this.ranges()) { return list.find(r => a <= r.to && b >= r.from) || null; },
   add() {
     const from = document.getElementById('off-from').value, to = document.getElementById('off-to').value || from;
-    if (!from) { toast('Pick a start date'); return; }
-    if (to < from) { toast('End date is before the start'); return; }
-    this.save(this.ranges().concat([{ from, to }]));
-    toast(`Time off saved: ${this.label({ from, to })}`);
-    this.renderSettings();
+    const label = document.getElementById('off-label').value.trim();
+    if (!from) { toast('Pick the first day off'); return; }
+    if (to < from) { toast('The last day is before the first'); return; }
+    const hit = this.overlaps(from, to);
+    if (hit) { toast(`Overlaps ${hit.label ? esc(hit.label) + ', ' : ''}${this.label(hit)}`); return; }
+    this.save(this.ranges().concat([{ from, to, ...(label ? { label } : {}) }]));
+    this.open = false;
+    toast(`Time off planned: ${this.label({ from, to })}`);
+    App.refresh();
   },
-  remove(i) { const l = this.ranges(); l.splice(i, 1); this.save(l); this.renderSettings(); },
-  renderSettings() {
-    const el = document.getElementById('off-list');
-    if (!el) return;
-    const t = localDate();
-    el.innerHTML = this.ranges().map((r, i) => `<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--surface2)"><span>${this.label(r)} <span class="text-dim text-sm">· ${Math.round((parseLocal(r.to) - parseLocal(r.from)) / 86400000) + 1} days${r.to < t ? ' · past' : r.from <= t ? ' · now' : ''}</span></span><button class="skip-btn" aria-label="Remove" onclick="TimeOff.remove(${i})">✕</button></div>`).join('') || '<div class="text-sm text-dim">None planned.</div>';
+  remove(i) {
+    const l = this.ranges(), [gone] = l.splice(i, 1);
+    this.save(l);
+    App.refresh();
+    toast(`Removed ${this.label(gone)}`, 'Undo', () => { if (!this.overlaps(gone.from, gone.to)) { this.save(this.ranges().concat([gone])); App.refresh(); } });
+  },
+  days(r) { return Math.round((parseLocal(r.to) - parseLocal(r.from)) / 86400000) + 1; },
+  // Off days of r that fall inside the program, i.e. how far r moves its end.
+  pushes(r) {
+    if (!Schedule.started()) return null;
+    const a = Schedule.start(), b = Schedule.end();
+    let n = 0;
+    for (let d = r.from; d <= r.to; d = addDays(d, 1)) if (d >= a && d <= b) n++;
+    return n;
+  },
+  // Card on Progress: breaks now and coming up, past ones folded away.
+  card() {
+    const t = localDate(), all = this.ranges();
+    const row = (r, i) => {
+      const now = r.from <= t && r.to >= t, past = r.to < t, n = this.days(r), push = this.pushes(r);
+      const sub = [`${n} day${n === 1 ? '' : 's'}`, now ? '<span style="color:var(--accent)">now</span>' : past ? 'done' : `in ${daysSince(r.from) * -1} day${daysSince(r.from) === -1 ? '' : 's'}`,
+        !past && push ? `program ends ${push} day${push === 1 ? '' : 's'} later` : ''].filter(Boolean).join(' · ');
+      return `<div class="row" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--surface2);${past ? 'opacity:.6' : ''}">
+        <div><div><strong>${r.label ? esc(r.label) : 'Time off'}</strong> · ${this.label(r)}</div><div class="text-sm text-dim">${sub}</div></div>
+        <button class="skip-btn" aria-label="Remove" onclick="TimeOff.remove(${i})">✕</button></div>`;
+    };
+    const live = all.map((r, i) => [r, i]).filter(([r]) => r.to >= t), past = all.map((r, i) => [r, i]).filter(([r]) => r.to < t).slice(-3).reverse();
+    const form = this.open ? `<div style="margin-top:10px;padding:12px;background:var(--surface2);border-radius:10px">
+        <div class="row gap-8">
+          <div class="flex-1 input-group"><label>First day off</label><input type="date" id="off-from" min="${t}" onchange="const e=document.getElementById('off-to');if(!e.value||e.value<this.value)e.value=this.value"></div>
+          <div class="flex-1 input-group"><label>Last day off</label><input type="date" id="off-to" min="${t}"></div>
+        </div>
+        <div class="input-group"><label>Name (optional)</label><input type="text" id="off-label" maxlength="40" placeholder="e.g. Vacation"></div>
+        <div class="row gap-8"><button class="btn btn-success btn-sm flex-1" onclick="TimeOff.add()">Save</button><button class="btn btn-outline btn-sm flex-1" onclick="TimeOff.toggle()">Cancel</button></div>
+      </div>` : `<button class="btn btn-outline btn-sm mt-8" style="width:100%" onclick="TimeOff.toggle()">+ Plan time off</button>`;
+    return `<div class="card"><div class="card-title">Time off</div>
+      <div class="text-sm text-dim">Vacation, travel, anything planned. Off days pause the 13-week schedule, so it ends later instead of showing you behind. A week with time off can't break your streak, and a workout you do anyway still counts.</div>
+      ${live.map(([r, i]) => row(r, i)).join('') || '<div class="text-sm text-dim mt-8">Nothing planned.</div>'}
+      ${past.length ? `<div class="text-sm text-dim mt-8">Past</div>${past.map(([r, i]) => row(r, i)).join('')}` : ''}
+      ${form}</div>`;
   },
 };
 
@@ -1873,7 +1904,7 @@ const Schedule = {
     const now = TimeOff.rangeOf(localDate());
     if (now) return `Time off through ${this.fmt(now.to)}: schedule paused`;
     const up = TimeOff.upcoming();
-    return up ? `Time off ${TimeOff.label(up)} coming up: the schedule pauses then` : '';
+    return up ? `${up.label ? esc(up.label) : 'Time off'} ${TimeOff.label(up)} coming up: the schedule pauses then` : '';
   },
   blockRanges() {
     let w = 1;
@@ -1964,6 +1995,7 @@ const Progress = {
         ${Schedule.offNote() ? `<div class="text-sm" style="color:var(--accent)">${Schedule.offNote()}</div>` : ''}
         ${grid}
       </div>
+      ${TimeOff.card()}
       <div class="card"><div class="card-title">Lifts</div>${lifts}</div>
       ${Bodyweight.progressCard()}
       <div class="card" id="e1rm-card">${E1rm.card()}</div>
@@ -4825,7 +4857,6 @@ const Settings = {
     document.getElementById('set-aerogoal').value = p.aeroGoal;
     document.getElementById('set-hardgoal').value = p.hardGoal;
     document.getElementById('set-liftgoal').value = p.liftGoal;
-    TimeOff.renderSettings();
     Sync.setState(Sync.state);
     this.renderStrava();
     Strava.refreshStatus().then(() => this.renderStrava());
