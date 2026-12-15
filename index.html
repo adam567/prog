@@ -494,15 +494,16 @@ const BLOCKS = [
         acc: [
           // Bench movements together: set the bench up once, then put it away.
           // Bent row supersets with tricep extension (row's 2 sets, then triceps finish alone).
+          // DB curl supersets with KB swings (swings' 2 sets, then curls finish alone).
           { name: 'DB Press (Flat/Incline)', reps: '6-8', sets: 2, rir: 3, defaultWeight: 55 },
           { name: 'Seated Military Press', was: 'OHP / Military Press', reps: '5-7', sets: 2, rir: 3, defaultWeight: 95 },
           { name: 'Bent Row', reps: '6-8', sets: 2, rir: 2, defaultWeight: 115, pair: 'Row+Tri' },
           { name: 'Tricep Extension', reps: '6-8', sets: 5, rir: 1, defaultWeight: 25, pair: 'Row+Tri' },
-          { name: 'Front Squat', reps: '10', sets: 4, rir: 3, defaultWeight: 135, pair: 'FS+Curl' },
-          { name: 'DB Curl', reps: '6-8', sets: 5, rir: 1, defaultWeight: 35, pair: 'FS+Curl' },
+          { name: 'Front Squat', reps: '10', sets: 4, rir: 3, defaultWeight: 135 },
           { name: 'Pullups', reps: '6-8', sets: 3, rir: 2, defaultWeight: 0 },
           { name: 'Pushups', inputType: 'reps_only', reps: 'max', sets: 3, rir: 1, defaultWeight: 0 },
-          { name: 'KB Swings (60 lb)', reps: '15-20', sets: 2, rir: null, defaultWeight: 60 },
+          { name: 'DB Curl', reps: '6-8', sets: 5, rir: 1, defaultWeight: 35, pair: 'Curl+KB' },
+          { name: 'KB Swings (60 lb)', reps: '15-20', sets: 2, rir: null, defaultWeight: 60, pair: 'Curl+KB' },
         ]
       },
       { name: 'Squat / Bench / Legs', label: 'C',
@@ -544,15 +545,15 @@ const BLOCKS = [
         acc: [
           // Bench movements together: set the bench up once, then put it away.
           // Bent row supersets with tricep extension (row's 2 sets, then triceps finish alone).
+          // DB curl supersets with KB swings (swings' 2 sets, then curls finish alone).
           { name: 'DB Press (Flat/Incline)', reps: '6-8', sets: 2, rir: 3, defaultWeight: 55 },
           { name: 'Seated Military Press', was: 'OHP / Military Press', reps: '5-7', sets: 2, rir: 3, defaultWeight: 95 },
           { name: 'Bent Row', reps: '6-8', sets: 2, rir: 2, defaultWeight: 115, pair: 'Row+Tri' },
           { name: 'Tricep Extension', reps: '6-8', sets: 5, rir: 1, defaultWeight: 25, pair: 'Row+Tri' },
-          { name: 'Light Tricep Extension', reps: ['20', '10', '10', '10'], sets: 4, rir: null, quick: true, defaultWeight: 20 },
           { name: 'Pullups', reps: '6-8', sets: 3, rir: 2, defaultWeight: 0 },
           { name: 'Pushups', inputType: 'reps_only', reps: 'max', sets: 3, rir: 1, defaultWeight: 0 },
-          { name: 'DB Curl', reps: '6-8', sets: 5, rir: 1, defaultWeight: 35 },
-          { name: 'KB Swings (60 lb)', reps: '15-20', sets: 2, rir: null, defaultWeight: 60 },
+          { name: 'DB Curl', reps: '6-8', sets: 5, rir: 1, defaultWeight: 35, pair: 'Curl+KB' },
+          { name: 'KB Swings (60 lb)', reps: '15-20', sets: 2, rir: null, defaultWeight: 60, pair: 'Curl+KB' },
         ]
       },
       { name: 'Squat / Bench / Legs', label: 'C',
@@ -594,14 +595,15 @@ const BLOCKS = [
         acc: [
           // Bench movements together: set the bench up once, then put it away.
           // Bent row supersets with tricep extension (row's 2 sets, then triceps finish alone).
+          // DB curl supersets with KB swings (swings' 2 sets, then curls finish alone).
           { name: 'DB Press (Flat/Incline)', reps: '6-8', sets: 2, rir: 3, defaultWeight: 55 },
           { name: 'Seated Military Press', was: 'OHP / Military Press', reps: '5-7', sets: 2, rir: 3, defaultWeight: 95 },
           { name: 'Bent Row', reps: '6-8', sets: 2, rir: 2, defaultWeight: 115, pair: 'Row+Tri' },
           { name: 'Tricep Extension', reps: '6-8', sets: 5, rir: 1, defaultWeight: 25, pair: 'Row+Tri' },
-          { name: 'Light Tricep Extension', reps: ['20', '10', '10', '10'], sets: 4, rir: null, quick: true, defaultWeight: 20 },
           { name: 'Pullups', reps: '6-8', sets: 3, rir: 2, defaultWeight: 0 },
           { name: 'Pushups', inputType: 'reps_only', reps: 'max', sets: 3, rir: 1, defaultWeight: 0 },
-          { name: 'DB Curl', reps: '6-8', sets: 5, rir: 1, defaultWeight: 35 },
+          { name: 'DB Curl', reps: '6-8', sets: 5, rir: 1, defaultWeight: 35, pair: 'Curl+KB' },
+          { name: 'KB Swings (60 lb)', reps: '15-20', sets: 2, rir: null, defaultWeight: 60, pair: 'Curl+KB' },
         ]
       },
       { name: 'Squat / Bench / Legs', label: 'C',
