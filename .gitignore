@@ -3,3 +3,7 @@ data/
 __pycache__/
 *.zip
 .env
+
+# local secrets
+strava_pw.txt
+*_pw.txt
