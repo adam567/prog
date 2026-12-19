@@ -1,5 +1,7 @@
 """Turn the 2026 MyFitnessPal diary + custom foods (TSV, not in git) into
-PH3 'foods' and 'diet' documents. Usage: python mfp_import.py > out.json"""
+PH3's 'foods' document: his usual foods, each with how often he logged it
+(uses) and his usual amount (lastQty, lastN), so they sort first and prefill.
+The diary days themselves are not imported. Usage: python mfp_import.py > foods.json"""
 import csv, json, re, sys, hashlib
 from collections import defaultdict
 
@@ -19,6 +21,8 @@ ALIAS = {
     'Pork Shoulder': 'Pork Shoulder, cooked (USDA)',
 }
 UNIT_G = {'Egg, large': ('egg', 50)}  # count foods that also have a known weight
+# Foods logged in cups that are stored per 100 g and can be entered in cups or grams.
+CUP_G = {'White rice, cooked': 158, 'Jasmine rice, cooked': 158, 'Rice - Jasmine Rice (Uncooked)': 200}
 FLAGS = {
     ('2026-12-15', 'Chicken Soup - Chicken Tenderloin'): '31,000 g? Probably a typo.',
     ('2026-10-22', 'Peanut Butter'): '1.8 cups (2,756 kcal)? Check this.',
@@ -62,6 +66,8 @@ for date, meal, raw, kcal, c, f, p in csv.reader(open('mfp_2026.tsv', encoding='
         b, q, u = 'g', qty * G[unit.lower()], ''
     elif name in UNIT_G:
         u, w = UNIT_G[name]; b, q = 'g', qty * w
+    elif name in CUP_G:
+        UNIT_G[name] = ('cup', CUP_G[name]); u, b, q = 'cup', 'g', qty * CUP_G[name]
     else:
         b, q, u = 'u', qty, re.sub(r'^(egg|tortilla|bar|link|piece|ball|cookie)s?\b.*', r'\1', unit)
     basis.setdefault(name, (b, u))
@@ -70,6 +76,7 @@ for date, meal, raw, kcal, c, f, p in csv.reader(open('mfp_2026.tsv', encoding='
     e = {'meal': meal, 'food': fid(name), 'name': name, 'qty': round(q, 1), 'basis': b,
          'kcal': round(kcal), 'p': round(p, 1), 'c': round(c, 1), 'f': round(f, 1)}
     if u and b == 'u': e['unit'] = u
+    if b == 'g' and name in UNIT_G: e['n'] = qty
     fl = FLAGS.get((date, name))
     if fl: e['flag'] = fl
     days[date].append(e)
@@ -83,9 +90,10 @@ for name, (k, p, c, f, q) in acc.items():
     if name in UNIT_G: fo['unit'], fo['unitG'] = UNIT_G[name]
     foods[name] = fo
 
-out_days = {}
-for d, es in days.items():
-    for i, e in enumerate(es): e['id'] = f'm{d.replace("-", "")}{i:02d}'
-    out_days[d] = {'entries': es, 'src': 'mfp', 'cal': round(sum(e['kcal'] for e in es)),
-                   'p': round(sum(e['p'] for e in es)), 'c': round(sum(e['c'] for e in es)), 'f': round(sum(e['f'] for e in es))}
-json.dump({'foods': list(foods.values()), 'days': out_days}, sys.stdout, indent=1)
+for d in sorted(days):
+    for e in days[d]:
+        fo = next(x for x in foods.values() if x['id'] == e['food'])
+        fo['uses'] = fo.get('uses', 0) + 1; fo['lastQty'] = e['qty']
+        if 'n' in e: fo['lastN'] = e['n']
+        else: fo.pop('lastN', None)
+json.dump(list(foods.values()), sys.stdout, indent=1)
