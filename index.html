@@ -1791,7 +1791,8 @@ const Checkin = {
 // ===================== FOOD LOG =====================
 // PH3's own food diary (replaces MyFitnessPal). Everything is in grams where
 // the food allows; count foods (tortillas, bars) use pieces.
-// Synced doc 'foods' = [{ id, name, brand, basis: 'g'|'u', unit, unitG, kcal, p, c, f, custom, uses, lastQty, lastN }]
+// Synced doc 'foods' = [{ id, name, brand, basis: 'g'|'u', unit, unitG, kcal, p, c, f, custom, uses, lastQty, lastN, fb }]
+//   fb = fiber g (null = not known yet); he tracks macros + fiber, nothing else.
 //   basis 'g': numbers are per 100 g; basis 'u': per 1 unit (piece/scoop/...).
 //   A basis 'g' food with unit + unitG (rice: cup = 158 g, egg = 50 g) can be entered in either.
 //   uses/lastQty/lastN: how often and how much he logged it in MyFitnessPal (tools/mfp_import.py),
@@ -1807,7 +1808,9 @@ const Foods = {
   // Macros for qty of a food (qty in g for basis g, in units for basis u).
   scale(f, qty) {
     const k = f.basis === 'u' ? qty : qty / 100, r = v => Math.round(v * k * 10) / 10;
-    return { kcal: Math.round(f.kcal * k), p: r(f.p), c: r(f.c), f: r(f.f) };
+    const o = { kcal: Math.round(f.kcal * k), p: r(f.p), c: r(f.c), f: r(f.f) };
+    if (f.fb != null) o.fb = r(f.fb);
+    return o;
   },
   per(f) { return f.basis === 'u' ? `per ${f.unit || 'serving'}` : 'per 100 g'; },
   qtyLabel(e) {
@@ -1828,7 +1831,7 @@ const Foods = {
 
 const Food = {
   date: null, MEALS: ['Breakfast', 'Lunch', 'Dinner', 'Snacks'],
-  DEFAULT_GOALS: { cal: 2100, p: 263, c: 53, f: 93 }, // from his MyFitnessPal goals
+  DEFAULT_GOALS: { cal: 2100, p: 263, c: 53, f: 93, fb: 30 }, // MyFitnessPal goals; fiber 30 g
   goals() { return { ...this.DEFAULT_GOALS, ...(((Store.get('profile', {}) || {}).dietGoals) || {}) }; },
   open(date) { this.date = date || localDate(); Nav.go('food'); },
   shift(n) { this.date = addDays(this.date || localDate(), n); if (this.date > localDate()) this.date = localDate(); this.render(); },
@@ -1839,7 +1842,7 @@ const Food = {
     if (!es.length) delete d.days[date];
     else {
       const sum = k => es.reduce((s, e) => s + (+e[k] || 0), 0);
-      d.days[date] = { ...(d.days[date] || {}), entries: es, cal: Math.round(sum('kcal')), p: Math.round(sum('p')), c: Math.round(sum('c')), f: Math.round(sum('f')), at: Date.now() };
+      d.days[date] = { ...(d.days[date] || {}), entries: es, cal: Math.round(sum('kcal')), p: Math.round(sum('p')), c: Math.round(sum('c')), f: Math.round(sum('f')), fb: Math.round(sum('fb')), at: Date.now() };
     }
     Diet.save(d);
   },
@@ -1860,14 +1863,14 @@ const Food = {
         <label class="flex-1 text-center" style="font-weight:700;position:relative">${label}<input type="date" value="${date}" max="${localDate()}" onchange="if(this.value){Food.date=this.value;Food.render()}" style="position:absolute;inset:0;opacity:0"></label>
         <button class="btn-xs btn-outline" onclick="Food.shift(1)" ${isToday ? 'disabled' : ''}>›</button></div>`;
     html += `<div class="card"><div class="row" style="align-items:baseline"><div class="flex-1"><span style="font-size:1.8rem;font-weight:800">${Math.round(g.cal - t.cal)}</span> <span class="text-dim">kcal ${g.cal - t.cal >= 0 ? 'left' : 'OVER'}</span></div><button class="btn-xs btn-outline" onclick="Food.editGoals()">Goals</button></div>
-      ${this.bar('Calories', t.cal, g.cal, '')}${this.bar('Protein', t.p, g.p, ' g', true)}${this.bar('Carbs', t.c, g.c, ' g')}${this.bar('Fat', t.f, g.f, ' g')}
+      ${this.bar('Calories', t.cal, g.cal, '')}${this.bar('Protein', t.p, g.p, ' g', true)}${this.bar('Carbs', t.c, g.c, ' g')}${this.bar('Fat', t.f, g.f, ' g')}${this.bar('Fiber', t.fb || 0, g.fb, ' g', true)}
       ${day && !es.length ? `<div class="text-sm text-dim mt-8">Totals only for this day (entered at check-in). Adding foods replaces them.</div>` : ''}</div>`;
     this.MEALS.forEach(m => {
       const me = es.filter(e => e.meal === m), kc = Math.round(me.reduce((s, e) => s + e.kcal, 0));
       html += `<div class="card"><div class="row" style="align-items:center"><div class="card-title flex-1" style="margin:0">${m}</div><span class="text-sm text-dim" style="margin-right:8px">${kc ? kc + ' kcal' : ''}</span><button class="btn-xs btn-outline" onclick="Food.add('${m}')">+ Add</button></div>
         ${me.map(e => `<div class="row mt-8" style="align-items:center;cursor:pointer;border-top:1px solid var(--surface2);padding-top:6px" onclick="Food.editEntry('${e.id}')">
           <div class="flex-1" style="min-width:0"><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(e.name)}</div>
-          <div class="text-sm text-dim">${Foods.qtyLabel(e)} · P ${Math.round(e.p)} · C ${Math.round(e.c)} · F ${Math.round(e.f)}</div>
+          <div class="text-sm text-dim">${Foods.qtyLabel(e)} · P ${Math.round(e.p)} · C ${Math.round(e.c)} · F ${Math.round(e.f)}${e.fb != null ? ` · Fb ${Math.round(e.fb)}` : ''}</div>
           ${e.flag ? `<div class="text-sm" style="color:var(--warning)">⚠ ${esc(e.flag)}</div>` : ''}</div>
           <div style="font-weight:700;margin-left:8px">${e.kcal}</div></div>`).join('')}</div>`;
     });
@@ -1886,7 +1889,7 @@ const Food = {
   async editGoals() {
     const g = this.goals();
     const r = await Ask.open(`${Ask.head('Daily goals')}
-      <div class="ci-grid mt-16">${[['cal', 'Calories', 'kcal'], ['p', 'Protein', 'g'], ['c', 'Carbs', 'g'], ['f', 'Fat', 'g']].map(([k, l, u]) => `<label class="ci-field"><span>${l} (${u})</span><input type="number" inputmode="numeric" data-k="${k}" value="${g[k]}"></label>`).join('')}</div>
+      <div class="ci-grid mt-16">${[['cal', 'Calories', 'kcal'], ['p', 'Protein', 'g'], ['c', 'Carbs', 'g'], ['f', 'Fat', 'g'], ['fb', 'Fiber', 'g']].map(([k, l, u]) => `<label class="ci-field"><span>${l} (${u})</span><input type="number" inputmode="numeric" data-k="${k}" value="${g[k]}"></label>`).join('')}</div>
       <button class="btn btn-success mt-16 ok">Save</button>`, (el, close, tap) => tap('.ok', () => {
         const o = {}; el.querySelectorAll('[data-k]').forEach(i => { const v = parseInt(i.value); if (v > 0) o[i.dataset.k] = v; }); close(o);
       }));
@@ -1908,7 +1911,7 @@ const Food = {
           .sort((a, b) => ((u[b.id] || {}).n || 0) - ((u[a.id] || {}).n || 0) || (b.custom - a.custom) || a.name.localeCompare(b.name)).slice(0, 60);
         list.innerHTML = fs.map(f => `<div class="pick" data-id="${f.id}" style="padding:10px 4px;border-top:1px solid var(--surface2);cursor:pointer">
           <div>${esc(f.name)}${f.custom ? ' <span class="chip" style="background:var(--surface3)">mine</span>' : ''}</div>
-          <div class="text-sm text-dim">${Math.round(f.kcal)} kcal · P ${Math.round(f.p)} · C ${Math.round(f.c)} · F ${Math.round(f.f)} ${Foods.per(f)}${(u[f.id] || {}).n ? ` · logged ${u[f.id].n}×` : ''}</div></div>`).join('')
+          <div class="text-sm text-dim">${Math.round(f.kcal)} kcal · P ${Math.round(f.p)} · C ${Math.round(f.c)} · F ${Math.round(f.f)}${f.fb != null ? ` · Fb ${Math.round(f.fb)}` : ''} ${Foods.per(f)}${(u[f.id] || {}).n ? ` · logged ${u[f.id].n}×` : ''}</div></div>`).join('')
           || `<div class="text-dim text-sm mt-8">No match. Tap + New to add it.</div>`;
         list.querySelectorAll('.pick').forEach(d => d.onclick = () => { close(null); this.amount(Foods.get(d.dataset.id), meal); });
       };
@@ -1925,7 +1928,7 @@ const Food = {
     const last = entry || (u && u.qty ? { qty: u.qty, n: u.un } : null);
     let inUnit = alt && (last ? !!last.n : true);
     const def = last ? (inUnit ? last.n : last.qty) : isU ? 1 : inUnit ? 1 : 100;
-    Ask.open(`${Ask.head(f.name, `${Math.round(f.kcal)} kcal · P ${f.p} · C ${f.c} · F ${f.f} ${Foods.per(f)}`)}
+    Ask.open(`${Ask.head(f.name, `${Math.round(f.kcal)} kcal · P ${f.p} · C ${f.c} · F ${f.f}${f.fb != null ? ` · Fb ${f.fb}` : ''} ${Foods.per(f)}`)}
       <div class="row gap-8 mt-16" style="align-items:center"><input type="number" inputmode="decimal" class="flex-1 qty" value="${def}" style="font-size:1.6rem"><span class="text-dim ulab" style="min-width:60px">${isU ? esc(f.unit || 'serving') : 'grams'}</span></div>
       ${alt ? `<div class="row gap-8 mt-8"><button class="band-btn ub" data-u="g" style="flex:1">grams</button><button class="band-btn ub" data-u="n" style="flex:1">${esc(f.unit)}s</button></div>
         <div class="text-sm text-dim mt-8">1 ${esc(f.unit)} ≈ ${f.unitG} g</div>` : ''}
@@ -1937,7 +1940,7 @@ const Food = {
       let m = meal;
       const raw = () => { const v = parseFloat(String(qi.value).replace(',', '.')); return v > 0 ? v : 0; };
       const val = () => inUnit ? raw() * f.unitG : raw(); // always grams (or pieces for basis u)
-      const upd = () => { const v = val(), s = Foods.scale(f, v); sum.innerHTML = v ? `<strong>${s.kcal} kcal</strong> · P ${s.p} · C ${s.c} · F ${s.f}${inUnit ? ` · ${Math.round(v)} g` : ''}` : '<span class="text-dim">Enter an amount</span>'; };
+      const upd = () => { const v = val(), s = Foods.scale(f, v); sum.innerHTML = v ? `<strong>${s.kcal} kcal</strong> · P ${s.p} · C ${s.c} · F ${s.f}${s.fb != null ? ` · Fb ${s.fb}` : ''}${inUnit ? ` · ${Math.round(v)} g` : ''}` : '<span class="text-dim">Enter an amount</span>'; };
       const setUnit = n => {
         if (n === inUnit) return;
         const r = raw(); inUnit = n;
@@ -1965,7 +1968,7 @@ const Food = {
     const e = this.entries().find(x => x.id === id); if (!e) return;
     // Entries keep their own numbers; a food missing from the library edits as a per-amount food.
     const f = Foods.get(e.food) || { id: e.food, name: e.name, basis: e.basis, unit: e.unit,
-      kcal: e.kcal / (e.basis === 'u' ? e.qty : e.qty / 100), p: e.p / (e.basis === 'u' ? e.qty : e.qty / 100), c: e.c / (e.basis === 'u' ? e.qty : e.qty / 100), f: e.f / (e.basis === 'u' ? e.qty : e.qty / 100) };
+      kcal: e.kcal / (e.basis === 'u' ? e.qty : e.qty / 100), p: e.p / (e.basis === 'u' ? e.qty : e.qty / 100), c: e.c / (e.basis === 'u' ? e.qty : e.qty / 100), f: e.f / (e.basis === 'u' ? e.qty : e.qty / 100), fb: e.fb != null ? e.fb / (e.basis === 'u' ? e.qty : e.qty / 100) : null };
     this.amount(f, e.meal, e);
   },
   // Create (or edit) one of his own foods. Default: per 100 g.
@@ -1977,7 +1980,7 @@ const Food = {
       <div class="row gap-8 mt-8"><button class="band-btn bs ${f.basis !== 'u' ? 'active' : ''}" data-b="g" style="flex:1">Per 100 g</button><button class="band-btn bs ${f.basis === 'u' ? 'active' : ''}" data-b="u" style="flex:1">Per piece</button></div>
       <input type="text" class="un mt-8" placeholder="Piece name (e.g. tortilla, scoop)" value="${esc(f.basis === 'u' ? f.unit || '' : '')}" style="width:100%;${f.basis === 'u' ? '' : 'display:none'}">
       <div class="row gap-8 mt-8 alt" style="align-items:center;${f.basis === 'u' ? 'display:none' : ''}"><span class="text-sm text-dim">Also measure in</span><input type="text" class="au flex-1" placeholder="cup" value="${esc(f.basis !== 'u' && f.unitG ? f.unit || '' : '')}"><span class="text-sm text-dim">=</span><input type="number" inputmode="decimal" class="ag" placeholder="g" value="${f.basis !== 'u' && f.unitG ? f.unitG : ''}" style="width:70px"><span class="text-sm text-dim">g</span></div>
-      <div class="ci-grid mt-8">${[['p', 'Protein g'], ['c', 'Carbs g'], ['f', 'Fat g'], ['kcal', 'Calories']].map(([k, l]) => `<label class="ci-field"><span>${l}</span><input type="number" inputmode="decimal" data-k="${k}" value="${f[k] != null ? f[k] : ''}"></label>`).join('')}</div>
+      <div class="ci-grid mt-8">${[['p', 'Protein g'], ['c', 'Carbs g'], ['f', 'Fat g'], ['fb', 'Fiber g'], ['kcal', 'Calories']].map(([k, l]) => `<label class="ci-field"><span>${l}</span><input type="number" inputmode="decimal" data-k="${k}" value="${f[k] != null ? f[k] : ''}"></label>`).join('')}</div>
       <div class="text-sm text-dim mt-8 hint">Calories fill in from the macros if left blank.</div>
       <button class="btn btn-success mt-16 ok">Save food</button>`, (el, close, tap) => {
       let b = f.basis === 'u' ? 'u' : 'g';
@@ -1987,7 +1990,7 @@ const Food = {
         const n = k => { const v = el.querySelector(`[data-k="${k}"]`).value.trim(); return v === '' ? null : +v; };
         const p = n('p') || 0, c = n('c') || 0, fa = n('f') || 0;
         const out = { ...(food || {}), id: food ? food.id : 'u' + Date.now().toString(36), name: nm, brand: el.querySelector('.br').value.trim(), basis: b,
-          kcal: n('kcal') ?? Diet.calc(p, c, fa), p, c, f: fa, custom: true };
+          kcal: n('kcal') ?? Diet.calc(p, c, fa), p, c, f: fa, fb: n('fb'), custom: true };
         const au = el.querySelector('.au').value.trim(), ag = +el.querySelector('.ag').value;
         if (b === 'u') { out.unit = el.querySelector('.un').value.trim() || 'serving'; delete out.unitG; }
         else if (au && ag > 0) { out.unit = au; out.unitG = ag; }
@@ -2000,7 +2003,7 @@ const Food = {
   },
   manage() {
     Ask.open(`${Ask.head('My foods', 'Tap one to fix its numbers.')}<button class="btn btn-sm btn-outline mt-8 new">+ New food</button>
-      <div style="max-height:60vh;overflow:auto" class="mt-8">${Foods.list().slice().sort((a, b) => (b.custom - a.custom) || a.name.localeCompare(b.name)).map(f => `<div class="pick" data-id="${f.id}" style="padding:8px 4px;border-top:1px solid var(--surface2);cursor:pointer">${esc(f.name)}<div class="text-sm text-dim">${Math.round(f.kcal)} kcal · P ${f.p} · C ${f.c} · F ${f.f} ${Foods.per(f)}</div></div>`).join('')}</div>`,
+      <div style="max-height:60vh;overflow:auto" class="mt-8">${Foods.list().slice().sort((a, b) => (b.custom - a.custom) || a.name.localeCompare(b.name)).map(f => `<div class="pick" data-id="${f.id}" style="padding:8px 4px;border-top:1px solid var(--surface2);cursor:pointer">${esc(f.name)}<div class="text-sm text-dim">${Math.round(f.kcal)} kcal · P ${f.p} · C ${f.c} · F ${f.f} · ${f.fb != null ? `Fb ${f.fb}` : '<span style="color:var(--warning)">fiber ?</span>'} ${Foods.per(f)}</div></div>`).join('')}</div>`,
       (el, close, tap) => {
         tap('.new', () => { close(null); this.newFood(null); });
         el.querySelectorAll('.pick').forEach(d => d.onclick = () => { close(null); this.newFood(null, '', Foods.get(d.dataset.id)); });
