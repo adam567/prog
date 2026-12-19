@@ -494,6 +494,31 @@ const Sync = {
 };
 window.addEventListener('online', () => Sync.syncNow());
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') Sync.syncNow(); });
+// Self-update: a phone tab can stay open for days on old code. Remember what
+// the page looked like at load; when the app comes back to the front and the
+// server has a newer version, reload (data lives in localStorage, so it's safe),
+// unless a sheet is open or he's typing.
+const AppUpdate = {
+  base: null,
+  async fetchHash() {
+    const t = await (await fetch('/', { cache: 'no-store' })).text();
+    let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
+    return h;
+  },
+  async init() { try { this.base = await this.fetchHash(); } catch (e) {} },
+  async check() {
+    if (this.base == null) return this.init();
+    try {
+      const h = await this.fetchHash();
+      if (h === this.base) return;
+      const busy = document.getElementById('reps-sheet') || document.getElementById('checkin-gate')
+        || ['INPUT', 'TEXTAREA', 'SELECT'].includes((document.activeElement || {}).tagName);
+      if (!busy) location.reload(); else this.base = null;
+    } catch (e) {}
+  },
+};
+AppUpdate.init();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') AppUpdate.check(); });
 
 // ===================== PROGRAM DEFINITION =====================
 const BLOCKS = [
