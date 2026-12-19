@@ -1566,7 +1566,8 @@ const E1rm = {
 // admission, and it's rude about it. Skips are logged; skipping holds for the
 // rest of that day (Home shows a red nag instead). Closing the app is no way
 // out: until you finish or skip, it comes back every time the app opens.
-// Not shown during a workout in progress.
+// Not shown during a workout in progress. Planned time off (Progress > Time off)
+// excuses it: no weigh-in on an off day, no food log for an off day.
 // Synced doc 'diet' = { days: { 'YYYY-MM-DD': { p, c, f, cal, at } }, skips: [{ date, what, at }] }.
 const Diet = {
   doc() { const d = Store.get('diet', null) || {}; return { days: d.days || {}, skips: d.skips || [] }; },
@@ -1585,7 +1586,7 @@ const Diet = {
   progressCard() {
     const rows = this.recent(7), have = rows.filter(r => r.e);
     const avg = k => have.length ? Math.round(have.reduce((s, r) => s + (+r.e[k] || 0), 0) / have.length) : '–';
-    const tr = rows.map(r => `<tr onclick="Diet.edit('${r.date}')" style="cursor:pointer"><td>${Schedule.fmt(r.date)}</td>${r.e ? `<td>${r.e.cal}</td><td>${r.e.p}</td><td>${r.e.c}</td><td>${r.e.f}</td>` : `<td colspan="4" style="color:var(--danger)">not logged</td>`}</tr>`).join('');
+    const tr = rows.map(r => `<tr onclick="Diet.edit('${r.date}')" style="cursor:pointer"><td>${Schedule.fmt(r.date)}</td>${r.e ? `<td>${r.e.cal}</td><td>${r.e.p}</td><td>${r.e.c}</td><td>${r.e.f}</td>` : TimeOff.isOff(r.date) ? `<td colspan="4" class="text-dim">time off</td>` : `<td colspan="4" style="color:var(--danger)">not logged</td>`}</tr>`).join('');
     return `<div class="card"><div class="row" style="align-items:center"><div class="card-title flex-1" style="margin:0">Food</div><button class="btn-xs btn-outline" onclick="Diet.edit()">Log a day</button></div>
       <table class="wk-table mt-8"><tr class="text-dim"><td>Day</td><td>kcal</td><td>P</td><td>C</td><td>F</td></tr>${tr}
       <tr style="font-weight:700"><td>7-day avg</td><td>${avg('cal')}</td><td>${avg('p')}</td><td>${avg('c')}</td><td>${avg('f')}</td></tr></table>
@@ -1600,12 +1601,14 @@ const Checkin = {
   weighedToday() { return (((Store.get('profile', {}) || {}).bwLog) || []).some(e => e.date === localDate()); },
   skipped(what, date = localDate()) { return Diet.doc().skips.some(s => s.date === date && s.what === what); },
   skipsLately(what) { const from = addDays(localDate(), -13); return Diet.doc().skips.filter(s => s.what === what && s.date >= from).length; },
-  needs() {
+  // What's still owed today (time off owes nothing).
+  owes() {
     return {
-      weight: !this.weighedToday() && !this.skipped('weight'),
-      food: !Diet.day(this.yesterday()) && !this.skipped('food'),
+      weight: !this.weighedToday() && !TimeOff.isOff(localDate()),
+      food: !Diet.day(this.yesterday()) && !TimeOff.isOff(this.yesterday()),
     };
   },
+  needs() { const o = this.owes(); return { weight: o.weight && !this.skipped('weight'), food: o.food && !this.skipped('food') }; },
   // Called on boot, whenever the app comes back to the screen, and after a sync.
   async maybeRun() {
     if (this.isOpen || Store.get('activeWorkout', null) || !Store.get('program', null) || Nav.current === 'workout' || Nav.current === 'setup') return;
@@ -1762,7 +1765,7 @@ const Checkin = {
   // Red nag at the top of Home while today's check-in is skipped or unfinished.
   homeBanner() {
     if (Store.get('activeWorkout', null)) return '';
-    const w = !this.weighedToday(), f = !Diet.day(this.yesterday());
+    const { weight: w, food: f } = this.owes();
     if (!w && !f) return '';
     const what = [w ? 'no weigh-in today' : '', f ? "yesterday's food isn't logged" : ''].filter(Boolean).join(' and ');
     const sk = (w && this.skipped('weight')) || (f && this.skipped('food'));
