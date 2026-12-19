@@ -4,6 +4,8 @@
 
 Reads the 2026 foods (python mfp_import.py > foods2026.json) and writes the
 merged library: python usual_foods.py foods2026.json > foods.json
+Then tools/cooked_meat.py switched every meat to cooked numbers (he weighs
+meat cooked); the live foods doc is now the source of truth.
 
 Each row: name, brand, src, basis ('g' = per 100 g, 'u' = per unit), unit,
 unitG, kcal, p, c, f, fb (fiber, None = unknown), uses in 2024-25,
