@@ -99,6 +99,18 @@ input:focus,select:focus{outline:none;border-color:var(--primary)}
 #reps-sheet .panel{width:100%;background:var(--surface);border-top:2px solid var(--primary);border-radius:16px 16px 0 0;padding:18px 16px 28px}
 #reps-sheet .chips{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0}
 #reps-sheet .chips button{padding:14px 0;font-size:1.2rem;font-weight:700;border-radius:10px;border:1px solid var(--surface3);background:var(--surface2);color:var(--dim)}
+#checkin-gate{position:fixed;inset:0;z-index:450;background:var(--bg);overflow:auto;display:flex;align-items:center}
+#checkin-gate.as-sheet{background:rgba(0,0,0,.45);align-items:flex-end}
+#checkin-gate .panel{width:100%;max-width:520px;margin:0 auto;padding:24px 20px 32px}
+#checkin-gate.as-sheet .panel{max-width:none;background:var(--surface);border-top:2px solid var(--primary);border-radius:16px 16px 0 0;padding:18px 16px 28px}
+#checkin-gate input{font-size:1.2rem}
+.ci-step{font-size:.75rem;text-transform:uppercase;letter-spacing:1px;color:var(--primary);font-weight:700}
+.ci-title{font-size:1.6rem;font-weight:800;margin-top:6px}
+.ci-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ci-field{display:flex;flex-direction:column;gap:4px;font-size:.8rem;color:var(--dim)}
+.ci-field input{width:100%;min-width:0}
+.ci-date{width:100%}
+.ci-skip{display:block;margin:28px auto 0;background:none;border:none;color:var(--dim);font-size:.8rem;text-decoration:underline;opacity:.6;cursor:pointer}
 #reps-sheet .chips button.in{color:var(--text);border-color:var(--primary)}
 #reps-sheet .chips.b2b button{padding:8px 0;font-size:1rem}
 #reps-sheet .chips.b2b button.in{background:var(--primary);color:#fff}
@@ -365,7 +377,7 @@ if (location.hostname.endsWith('github.io')) location.replace('https://ph3.azure
 // ===================== STORAGE =====================
 // localStorage is the working copy (so the app works offline in the gym);
 // every change is pushed to the server, which is the copy that lasts.
-const SYNC_KEYS = ['profile', 'program', 'workouts', 'cardio', 'activeWorkout', 'stravaGym', 'stravaAll', 'pushups'];
+const SYNC_KEYS = ['profile', 'program', 'workouts', 'cardio', 'activeWorkout', 'stravaGym', 'stravaAll', 'pushups', 'diet'];
 const Store = {
   get(k, def) {
     try { const v = localStorage.getItem('ph3_' + k); if (!v) return def; const p = JSON.parse(v); return p ?? def; }
@@ -385,6 +397,7 @@ const Store = {
       stravaAll: Store.get('stravaAll', []),
       activeWorkout: Store.get('activeWorkout', null),
       pushups: Store.get('pushups', []),
+      diet: Store.get('diet', null),
     };
   }
 };
@@ -1120,6 +1133,7 @@ const Home = {
     const completed = dayNum >= total;
 
     let html = `<div class="brand-header"><div class="brand-logo">PH3</div><div><h1>PH3 Tracker</h1><div class="brand-sub">${completed ? 'Complete' : `Week ${absWeek} · ${blockDef.name}`}</div></div></div>`;
+    html += Checkin.homeBanner();
 
     if (completed) {
       html += `<div class="card text-center">
@@ -1543,6 +1557,221 @@ const E1rm = {
       ${amraps ? `<table class="wk-table mt-8"><tr class="text-dim"><td>AMRAP</td><td>Result</td></tr>${amraps}</table>` : ''}
       <div class="text-sm text-dim mt-8">e1RM = weight × (1 + reps/30). Normal sets count up to 12 reps; AMRAP sets count every rep, the same math the block review uses to raise your max (half the gap, at most +10 squat/deadlift, +5 bench).</div>`;
   },
+};
+
+// ===================== DAILY CHECK-IN =====================
+// The first time the app opens each day it blocks the screen until you have
+// (1) weighed in today and (2) logged yesterday's food (protein, carbs, fat,
+// calories from MyFitnessPal). You can skip, but only by typing an
+// admission, and it's rude about it. Skips are logged; skipping holds for the
+// rest of that day (Home shows a red nag instead). Closing the app is no way
+// out: until you finish or skip, it comes back every time the app opens.
+// Not shown during a workout in progress.
+// Synced doc 'diet' = { days: { 'YYYY-MM-DD': { p, c, f, cal, at } }, skips: [{ date, what, at }] }.
+const Diet = {
+  doc() { const d = Store.get('diet', null) || {}; return { days: d.days || {}, skips: d.skips || [] }; },
+  save(d) { Store.set('diet', d); },
+  day(date) { return this.doc().days[date] || null; },
+  setDay(date, e) { const d = this.doc(); d.days[date] = { ...e, at: Date.now() }; this.save(d); },
+  calc(p, c, f) { return Math.round(4 * p + 4 * c + 9 * f); },
+  // Last 7 days before today (yesterday first).
+  recent(n = 7) { const out = []; for (let i = 1; i <= n; i++) { const date = addDays(localDate(), -i); out.push({ date, e: this.day(date) }); } return out; },
+  // Sheet to log or fix any day's food (from Progress).
+  async edit(date) {
+    date = date || addDays(localDate(), -1);
+    const done = await Checkin.sheet(el => Checkin.foodForm(el, date, true));
+    if (done) { History.render(); toast(`Food saved for ${Schedule.fmt(date)}`); }
+  },
+  progressCard() {
+    const rows = this.recent(7), have = rows.filter(r => r.e);
+    const avg = k => have.length ? Math.round(have.reduce((s, r) => s + (+r.e[k] || 0), 0) / have.length) : '–';
+    const tr = rows.map(r => `<tr onclick="Diet.edit('${r.date}')" style="cursor:pointer"><td>${Schedule.fmt(r.date)}</td>${r.e ? `<td>${r.e.cal}</td><td>${r.e.p}</td><td>${r.e.c}</td><td>${r.e.f}</td>` : `<td colspan="4" style="color:var(--danger)">not logged</td>`}</tr>`).join('');
+    return `<div class="card"><div class="row" style="align-items:center"><div class="card-title flex-1" style="margin:0">Food</div><button class="btn-xs btn-outline" onclick="Diet.edit()">Log a day</button></div>
+      <table class="wk-table mt-8"><tr class="text-dim"><td>Day</td><td>kcal</td><td>P</td><td>C</td><td>F</td></tr>${tr}
+      <tr style="font-weight:700"><td>7-day avg</td><td>${avg('cal')}</td><td>${avg('p')}</td><td>${avg('c')}</td><td>${avg('f')}</td></tr></table>
+      <div class="text-sm text-dim mt-8">${have.length}/7 days logged. Averages count logged days only. Tap a day to fix it.</div></div>`;
+  },
+};
+
+const Checkin = {
+  isOpen: false,
+  PHRASE: { weight: 'i am choosing not to know', food: 'i am hiding what i ate' },
+  yesterday() { return addDays(localDate(), -1); },
+  weighedToday() { return (((Store.get('profile', {}) || {}).bwLog) || []).some(e => e.date === localDate()); },
+  skipped(what, date = localDate()) { return Diet.doc().skips.some(s => s.date === date && s.what === what); },
+  skipsLately(what) { const from = addDays(localDate(), -13); return Diet.doc().skips.filter(s => s.what === what && s.date >= from).length; },
+  needs() {
+    return {
+      weight: !this.weighedToday() && !this.skipped('weight'),
+      food: !Diet.day(this.yesterday()) && !this.skipped('food'),
+    };
+  },
+  // Called on boot, whenever the app comes back to the screen, and after a sync.
+  async maybeRun() {
+    if (this.isOpen || Store.get('activeWorkout', null) || !Store.get('program', null) || Nav.current === 'workout' || Nav.current === 'setup') return;
+    const n = this.needs();
+    if (!n.weight && !n.food) return;
+    this.isOpen = true;
+    try {
+      if (n.weight) await this.gate(el => this.weightForm(el));
+      if (this.needs().food) await this.gate(el => this.foodForm(el, this.yesterday(), false));
+    } finally { this.isOpen = false; }
+    if (Nav.current === 'home') Home.render();
+  },
+  // A sync brought in a check-in done on another device: let go of the screen.
+  recheck() { const g = document.getElementById('checkin-gate'); if (g && g.dataset.what && !this.needs()[g.dataset.what]) g._close && g._close(true); },
+
+  // Full-screen gate: tapping outside does nothing. Resolves when done or skipped.
+  gate(build) {
+    return new Promise(resolve => {
+      let el = document.getElementById('checkin-gate'); if (el) el.remove();
+      el = document.createElement('div'); el.id = 'checkin-gate';
+      el._close = v => { el.remove(); resolve(v); };
+      document.body.appendChild(el);
+      build(el);
+    });
+  },
+  // Same forms in an ordinary bottom sheet (editing from Progress); tap outside closes.
+  sheet(build) {
+    return new Promise(resolve => {
+      let el = document.getElementById('checkin-gate'); if (el) el.remove();
+      el = document.createElement('div'); el.id = 'checkin-gate'; el.className = 'as-sheet';
+      el._close = v => { el.remove(); resolve(v); };
+      el.onclick = e => { if (e.target === el) el._close(false); };
+      document.body.appendChild(el);
+      build(el);
+    });
+  },
+  tap(el, sel, fn) { const b = el.querySelector(sel); if (b) b.onpointerdown = e => { e.preventDefault(); swallowGhostClick(); fn(); }; },
+
+  weightForm(el) {
+    el.dataset.what = 'weight';
+    const prev = [...Bodyweight.daily()].reverse().find(d => d.date < localDate());
+    const ago = prev ? daysSince(prev.date) : null;
+    el.innerHTML = `<div class="panel">
+      <div class="ci-step">Daily check-in · 1 of 2</div>
+      <div class="ci-title">Step on the scale.</div>
+      <div class="text-dim mt-8">${prev ? `Last weigh-in: ${fmtLb(prev.lb)} lb on ${Schedule.fmt(prev.date)}${ago > 1 ? ` (<span style="color:var(--danger)">${ago} days ago</span>)` : ''}.` : 'No weigh-ins yet.'} The app opens once you log today's number.</div>
+      <div class="row gap-8 mt-16"><input type="number" inputmode="decimal" step="0.1" class="flex-1" style="font-size:1.6rem" placeholder="lb"><button class="btn btn-success save" style="width:auto;min-width:120px" disabled>Save</button></div>
+      <div class="text-sm mt-8 warn" style="min-height:1.2em;color:var(--warning)"></div>
+      <button class="ci-skip">I'm not weighing in today</button></div>`;
+    const inp = el.querySelector('input'), btn = el.querySelector('.save'), warn = el.querySelector('.warn');
+    const val = () => { const n = parseLb(inp.value); return n > 50 && n < 600 ? n : 0; };
+    inp.oninput = () => {
+      const n = val(), ref = prev ? prev.lb : bodyweight();
+      btn.disabled = !n; btn.textContent = n ? `Save ${fmtLb(n)}` : 'Save';
+      const d = n ? Math.round((n - ref) * 10) / 10 : 0;
+      warn.textContent = n && Math.abs(d) >= 5 ? `That's ${d > 0 ? '+' : ''}${d} lb from ${fmtLb(ref)}. Check the number.` : '';
+    };
+    const save = () => { const n = val(); if (!n || !Bodyweight.set(n)) return; toast(`Logged ${fmtLb(n)} lb`); el._close(true); };
+    inp.onkeydown = e => { if (e.key === 'Enter') save(); };
+    this.tap(el, '.save', save);
+    this.tap(el, '.ci-skip', () => this.skipForm(el, 'weight', () => this.weightForm(el)));
+    inp.focus();
+  },
+
+  // date = the day the food was eaten. editing = opened from Progress (no skip, Cancel instead).
+  foodForm(el, date, editing) {
+    el.dataset.what = editing ? '' : 'food';
+    const cur = Diet.day(date);
+    const f = (k, lbl, unit) => `<label class="ci-field"><span>${lbl}</span><input type="number" inputmode="numeric" data-k="${k}" placeholder="${unit}" value="${cur && cur[k] != null ? cur[k] : ''}"></label>`;
+    el.innerHTML = `<div class="panel">
+      ${editing ? '' : `<div class="ci-step">Daily check-in · 2 of 2</div>`}
+      <div class="ci-title">${editing ? 'Food for' : "Yesterday's food"}</div>
+      ${editing ? `<input type="date" class="ci-date mt-8" value="${date}" max="${localDate()}">` : `<div class="text-dim mt-8">${Schedule.fmt(date)}. Copy the totals from MyFitnessPal.</div>`}
+      <div class="ci-grid mt-16">${f('p', 'Protein', 'g')}${f('c', 'Carbs', 'g')}${f('f', 'Fat', 'g')}${f('cal', 'Calories', 'kcal')}</div>
+      <div class="text-sm text-dim mt-8 sum" style="min-height:1.2em"></div>
+      <button class="btn btn-success mt-16 save" disabled>Save</button>
+      ${editing ? `<button class="btn btn-sm btn-outline mt-8 cancel">Cancel</button>` : `<button class="ci-skip">I'm not logging yesterday</button>`}</div>`;
+    const get = k => { const v = el.querySelector(`[data-k="${k}"]`).value.trim(); return v === '' ? null : Math.max(0, Math.round(+v)); };
+    const btn = el.querySelector('.save'), sum = el.querySelector('.sum');
+    const upd = () => {
+      const p = get('p'), c = get('c'), fa = get('f'), cal = get('cal');
+      const ok = p != null && c != null && fa != null;
+      const calc = ok ? Diet.calc(p, c, fa) : null;
+      btn.disabled = !ok;
+      sum.textContent = !ok ? 'Protein, carbs and fat are required. Calories fill in from the macros if left blank.'
+        : cal == null ? `Calories will be ${calc} (from the macros).`
+        : Math.abs(cal - calc) > 150 ? `Macros add up to ${calc} kcal, ${cal > calc ? 'less' : 'more'} than ${cal}. Check the numbers (saving is fine if MFP says so).` : `Macros add up to ${calc} kcal.`;
+    };
+    el.querySelectorAll('[data-k]').forEach(i => { i.oninput = upd; i.onkeydown = e => { if (e.key === 'Enter' && !btn.disabled) save(); }; });
+    const dateIn = el.querySelector('.ci-date');
+    if (dateIn) dateIn.onchange = () => { if (dateIn.value) this.foodForm(el, dateIn.value, true); };
+    const save = () => {
+      const p = get('p'), c = get('c'), fa = get('f'); if (p == null || c == null || fa == null) return;
+      const cal = get('cal') ?? Diet.calc(p, c, fa);
+      Diet.setDay(date, { p, c, f: fa, cal });
+      if (!editing) toast(`${Schedule.fmt(date)}: ${cal} kcal, ${p}P / ${c}C / ${fa}F`);
+      el._close(true);
+    };
+    this.tap(el, '.save', save);
+    this.tap(el, '.cancel', () => el._close(false));
+    this.tap(el, '.ci-skip', () => this.skipForm(el, 'food', () => this.foodForm(el, date, false)));
+    upd();
+    const first = el.querySelector('[data-k="p"]'); if (!editing) first.focus();
+  },
+
+  // He asked for this: skipping is possible, but slow, and it's rude about it.
+  insult(what) {
+    const n = this.skipsLately(what) + 1; // counting this one
+    const prev = [...Bodyweight.daily()].reverse().find(d => d.date < localDate());
+    const ago = prev ? daysSince(prev.date) : null;
+    const W = [
+      "Really? It takes five seconds. The scale doesn't judge you. You judge you, and you're doing it by hiding.",
+      "Second skip in two weeks. This is the exact habit you built this screen to break.",
+      `Skip #${n} in two weeks. You wrote software to make yourself do this, and you're beating your own software.`,
+    ];
+    const F = [
+      "You ate it either way. Writing it down is the easy part.",
+      "Again? MyFitnessPal is on the same phone you're holding right now.",
+      `Skip #${n} in two weeks. You don't out-lift a diet. You know that. That's why this screen exists.`,
+    ];
+    const jabs = what === 'weight'
+      ? ["Not looking at the number doesn't change the number.", "The scale is the cheapest piece of equipment you own and the only one you're scared of.", "Four sessions a week under the bar, and the bathroom scale is the heavy one?"]
+      : ["Unlogged calories still count. They're just the ones you're pretending about.", "If yesterday was fine, logging it would take thirty seconds. Just saying.", "Can't fix what you won't measure, engineer."];
+    const lead = (what === 'weight' ? W : F)[Math.min(n, 3) - 1];
+    const extra = what === 'weight' && ago > 1 ? `Last weigh-in was ${ago} days ago.` : jabs[Math.floor(Math.random() * jabs.length)];
+    return { lead, extra };
+  },
+  skipForm(el, what, back) {
+    const { lead, extra } = this.insult(what), phrase = this.PHRASE[what];
+    let left = 10;
+    el.innerHTML = `<div class="panel">
+      <div class="ci-title" style="color:var(--danger)">${what === 'weight' ? 'Dodging the scale.' : 'Dodging the log.'}</div>
+      <div class="mt-16" style="font-size:1.05rem">${esc(lead)}</div>
+      <div class="text-dim mt-8">${esc(extra)}</div>
+      <button class="btn btn-success mt-16 back">Fine, I'll do it</button>
+      <div class="text-sm text-dim mt-16">Still skipping? Type <strong style="color:var(--text)">${phrase}</strong></div>
+      <input type="text" class="mt-8" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%">
+      <button class="btn btn-sm btn-outline mt-8 go" disabled>Skip (${left})</button></div>`;
+    const inp = el.querySelector('input'), go = el.querySelector('.go');
+    const norm = s => s.toLowerCase().replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim();
+    const upd = () => { go.disabled = left > 0 || norm(inp.value) !== phrase; go.textContent = left > 0 ? `Skip (${left})` : 'Skip'; };
+    const tick = setInterval(() => { left--; if (!el.isConnected) return clearInterval(tick); if (left <= 0) clearInterval(tick); upd(); }, 1000);
+    inp.oninput = upd;
+    this.tap(el, '.back', () => { clearInterval(tick); back(); });
+    this.tap(el, '.go', () => {
+      if (go.disabled) return;
+      clearInterval(tick);
+      const d = Diet.doc(); d.skips.push({ date: localDate(), what, at: Date.now() }); Diet.save(d);
+      toast(what === 'weight' ? 'Skipped. The scale will be here tomorrow. So will I.' : "Skipped. Yesterday's calories happened anyway.");
+      el._close(false);
+    });
+  },
+
+  // Red nag at the top of Home while today's check-in is skipped or unfinished.
+  homeBanner() {
+    if (Store.get('activeWorkout', null)) return '';
+    const w = !this.weighedToday(), f = !Diet.day(this.yesterday());
+    if (!w && !f) return '';
+    const what = [w ? 'no weigh-in today' : '', f ? "yesterday's food isn't logged" : ''].filter(Boolean).join(' and ');
+    const sk = (w && this.skipped('weight')) || (f && this.skipped('food'));
+    return `<div class="card" style="border:2px solid var(--danger)">
+      <div style="font-weight:700;color:var(--danger)">${sk ? 'You skipped your check-in.' : 'Check-in not done.'}</div>
+      <div class="text-sm mt-8">${what[0].toUpperCase() + what.slice(1)}.${sk ? ' Still time to fix that.' : ''}</div>
+      <div class="row gap-8 mt-8">${w ? `<button class="btn btn-sm btn-danger" onclick="Bodyweight.prompt()">Weigh in</button>` : ''}${f ? `<button class="btn btn-sm btn-danger" onclick="Checkin.logYesterday()">Log yesterday</button>` : ''}</div></div>`;
+  },
+  async logYesterday() { if (await this.sheet(el => this.foodForm(el, this.yesterday(), true))) Home.render(); },
 };
 
 // ===================== PUSHUPS =====================
@@ -2000,6 +2229,7 @@ const Progress = {
       ${TimeOff.card()}
       <div class="card"><div class="card-title">Lifts</div>${lifts}</div>
       ${Bodyweight.progressCard()}
+      ${Diet.progressCard()}
       <div class="card" id="e1rm-card">${E1rm.card()}</div>
       ${Adherence.card()}
       <div class="card"><div class="card-title">This week</div>${Cardio.weekCard(true)}</div>
@@ -4950,6 +5180,7 @@ const Settings = {
         if (data.stravaGym) Store.set('stravaGym', data.stravaGym);
         if (data.stravaAll) Store.set('stravaAll', data.stravaAll);
         if (data.pushups) Store.set('pushups', data.pushups);
+        if (data.diet) Store.set('diet', data.diet);
         toast('Data imported');
         Nav.go('home');
       } catch {
@@ -5234,6 +5465,7 @@ const App = {
     if (Nav.current === 'workout') return;
     if (Store.get('activeWorkout', null) || !Store.get('program', null) || Nav.current === 'setup') { this.init(); return; }
     Nav.go(Nav.current);
+    Checkin.recheck(); Checkin.maybeRun();
   },
 
   fillSetup() {
@@ -5277,6 +5509,7 @@ const App = {
     await Promise.race([Sync.syncNow(), new Promise(r => setTimeout(r, 5000))]);
     Strava.refreshStatus();
     this.init();
+    Checkin.maybeRun();
     if (hash === '#strava=connected') {
       await Strava.refreshStatus();
       Nav.go('cardio');
@@ -5289,6 +5522,7 @@ const App = {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && (Timer.state !== 'idle' || (Workout.data && !Workout.data.pausedAt && Nav.current === 'workout'))) Timer.keepAwake();
   if (document.visibilityState === 'visible' && Workout.data) Guard.check(true);
+  if (document.visibilityState === 'visible') Checkin.maybeRun();
 });
 
 // ===================== BLUETOOTH CLICKER =====================
