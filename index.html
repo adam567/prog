@@ -1595,7 +1595,7 @@ const Diet = {
 
 const Checkin = {
   isOpen: false,
-  PHRASE: { weight: 'i am choosing not to know', food: 'i am hiding what i ate' },
+  PHRASE: { weight: 'im scared of the scale', food: 'i ate like garbage' },
   yesterday() { return addDays(localDate(), -1); },
   weighedToday() { return (((Store.get('profile', {}) || {}).bwLog) || []).some(e => e.date === localDate()); },
   skipped(what, date = localDate()) { return Diet.doc().skips.some(s => s.date === date && s.what === what); },
@@ -1650,11 +1650,11 @@ const Checkin = {
     const ago = prev ? daysSince(prev.date) : null;
     el.innerHTML = `<div class="panel">
       <div class="ci-step">Daily check-in · 1 of 2</div>
-      <div class="ci-title">Step on the scale.</div>
-      <div class="text-dim mt-8">${prev ? `Last weigh-in: ${fmtLb(prev.lb)} lb on ${Schedule.fmt(prev.date)}${ago > 1 ? ` (<span style="color:var(--danger)">${ago} days ago</span>)` : ''}.` : 'No weigh-ins yet.'} The app opens once you log today's number.</div>
+      <div class="ci-title">Get on the scale. Now.</div>
+      <div class="text-dim mt-8">${prev ? `Last weigh-in: ${fmtLb(prev.lb)} lb on ${Schedule.fmt(prev.date)}${ago > 1 ? ` (<span style="color:var(--danger)">${ago} days ago</span>)` : ''}.` : 'No weigh-ins yet.'} Nothing else in this app happens until you do.</div>
       <div class="row gap-8 mt-16"><input type="number" inputmode="decimal" step="0.1" class="flex-1" style="font-size:1.6rem" placeholder="lb"><button class="btn btn-success save" style="width:auto;min-width:120px" disabled>Save</button></div>
       <div class="text-sm mt-8 warn" style="min-height:1.2em;color:var(--warning)"></div>
-      <button class="ci-skip">I'm not weighing in today</button></div>`;
+      <button class="ci-skip">I'm too scared to weigh in</button></div>`;
     const inp = el.querySelector('input'), btn = el.querySelector('.save'), warn = el.querySelector('.warn');
     const val = () => { const n = parseLb(inp.value); return n > 50 && n < 600 ? n : 0; };
     inp.oninput = () => {
@@ -1678,11 +1678,11 @@ const Checkin = {
     el.innerHTML = `<div class="panel">
       ${editing ? '' : `<div class="ci-step">Daily check-in · 2 of 2</div>`}
       <div class="ci-title">${editing ? 'Food for' : "Yesterday's food"}</div>
-      ${editing ? `<input type="date" class="ci-date mt-8" value="${date}" max="${localDate()}">` : `<div class="text-dim mt-8">${Schedule.fmt(date)}. Copy the totals from MyFitnessPal.</div>`}
+      ${editing ? `<input type="date" class="ci-date mt-8" value="${date}" max="${localDate()}">` : `<div class="text-dim mt-8">${Schedule.fmt(date)}. Open MyFitnessPal and copy the totals. All of it, including the stuff you'd rather forget.</div>`}
       <div class="ci-grid mt-16">${f('p', 'Protein', 'g')}${f('c', 'Carbs', 'g')}${f('f', 'Fat', 'g')}${f('cal', 'Calories', 'kcal')}</div>
       <div class="text-sm text-dim mt-8 sum" style="min-height:1.2em"></div>
       <button class="btn btn-success mt-16 save" disabled>Save</button>
-      ${editing ? `<button class="btn btn-sm btn-outline mt-8 cancel">Cancel</button>` : `<button class="ci-skip">I'm not logging yesterday</button>`}</div>`;
+      ${editing ? `<button class="btn btn-sm btn-outline mt-8 cancel">Cancel</button>` : `<button class="ci-skip">I'd rather not admit what I ate</button>`}</div>`;
     const get = k => { const v = el.querySelector(`[data-k="${k}"]`).value.trim(); return v === '' ? null : Math.max(0, Math.round(+v)); };
     const btn = el.querySelector('.save'), sum = el.querySelector('.sum');
     const upd = () => {
@@ -1717,31 +1717,31 @@ const Checkin = {
     const prev = [...Bodyweight.daily()].reverse().find(d => d.date < localDate());
     const ago = prev ? daysSince(prev.date) : null;
     const W = [
-      "Really? It takes five seconds. The scale doesn't judge you. You judge you, and you're doing it by hiding.",
-      "Second skip in two weeks. This is the exact habit you built this screen to break.",
-      `Skip #${n} in two weeks. You wrote software to make yourself do this, and you're beating your own software.`,
+      "Oh, look who's too busy to stand still for five seconds. The scale doesn't bite. You just don't like what it says.",
+      "Twice in two weeks. You built a whole app to stop pulling this exact move, and here you are, pulling it.",
+      `Skip #${n} in two weeks. You are losing an argument to a bathroom appliance.`,
     ];
     const F = [
-      "You ate it either way. Writing it down is the easy part.",
-      "Again? MyFitnessPal is on the same phone you're holding right now.",
-      `Skip #${n} in two weeks. You don't out-lift a diet. You know that. That's why this screen exists.`,
+      "You ate it either way, chief. Typing four numbers is not the hard part.",
+      "Again? MyFitnessPal is on the phone in your hand. Your thumb works. Use it.",
+      `Skip #${n} in two weeks. You can't out-lift a fork, and deep down you know it. That's why this screen exists.`,
     ];
     const jabs = what === 'weight'
-      ? ["Not looking at the number doesn't change the number.", "The scale is the cheapest piece of equipment you own and the only one you're scared of.", "Four sessions a week under the bar, and the bathroom scale is the heavy one?"]
-      : ["Unlogged calories still count. They're just the ones you're pretending about.", "If yesterday was fine, logging it would take thirty seconds. Just saying.", "Can't fix what you won't measure, engineer."];
+      ? ["Not looking at the number doesn't change the number. It just makes you dumber about it.", "You'll get under 300 lb of barbell but a 20 lb bathroom scale has you hiding?", "Ostriches bury their heads in sand. You bury yours in a skip button."]
+      : ["Calories you don't log still count. They're just the ones you're lying about.", "If yesterday was clean you'd have logged it already. We both know it.", "An engineer who won't measure. Incredible. Truly."];
     const lead = (what === 'weight' ? W : F)[Math.min(n, 3) - 1];
     const extra = what === 'weight' && ago > 1 ? `Last weigh-in was ${ago} days ago.` : jabs[Math.floor(Math.random() * jabs.length)];
     return { lead, extra };
   },
   skipForm(el, what, back) {
     const { lead, extra } = this.insult(what), phrase = this.PHRASE[what];
-    let left = 10;
+    let left = 3;
     el.innerHTML = `<div class="panel">
       <div class="ci-title" style="color:var(--danger)">${what === 'weight' ? 'Dodging the scale.' : 'Dodging the log.'}</div>
       <div class="mt-16" style="font-size:1.05rem">${esc(lead)}</div>
       <div class="text-dim mt-8">${esc(extra)}</div>
-      <button class="btn btn-success mt-16 back">Fine, I'll do it</button>
-      <div class="text-sm text-dim mt-16">Still skipping? Type <strong style="color:var(--text)">${phrase}</strong></div>
+      <button class="btn btn-success mt-16 back">Fine. I'll do it.</button>
+      <div class="text-sm text-dim mt-16">Still bailing? Then say it. Type <strong style="color:var(--text)">${phrase}</strong></div>
       <input type="text" class="mt-8" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%">
       <button class="btn btn-sm btn-outline mt-8 go" disabled>Skip (${left})</button></div>`;
     const inp = el.querySelector('input'), go = el.querySelector('.go');
@@ -1754,7 +1754,7 @@ const Checkin = {
       if (go.disabled) return;
       clearInterval(tick);
       const d = Diet.doc(); d.skips.push({ date: localDate(), what, at: Date.now() }); Diet.save(d);
-      toast(what === 'weight' ? 'Skipped. The scale will be here tomorrow. So will I.' : "Skipped. Yesterday's calories happened anyway.");
+      toast(what === 'weight' ? "Coward. The scale will be here tomorrow. So will I." : "Skipped. The calories didn't skip you, though.");
       el._close(false);
     });
   },
@@ -1767,8 +1767,8 @@ const Checkin = {
     const what = [w ? 'no weigh-in today' : '', f ? "yesterday's food isn't logged" : ''].filter(Boolean).join(' and ');
     const sk = (w && this.skipped('weight')) || (f && this.skipped('food'));
     return `<div class="card" style="border:2px solid var(--danger)">
-      <div style="font-weight:700;color:var(--danger)">${sk ? 'You skipped your check-in.' : 'Check-in not done.'}</div>
-      <div class="text-sm mt-8">${what[0].toUpperCase() + what.slice(1)}.${sk ? ' Still time to fix that.' : ''}</div>
+      <div style="font-weight:700;color:var(--danger)">${sk ? 'You chickened out of your check-in.' : 'Check-in not done. Get on it.'}</div>
+      <div class="text-sm mt-8">${what[0].toUpperCase() + what.slice(1)}.${sk ? " This stays here all day. Fix it and it goes away." : ''}</div>
       <div class="row gap-8 mt-8">${w ? `<button class="btn btn-sm btn-danger" onclick="Bodyweight.prompt()">Weigh in</button>` : ''}${f ? `<button class="btn btn-sm btn-danger" onclick="Checkin.logYesterday()">Log yesterday</button>` : ''}</div></div>`;
   },
   async logYesterday() { if (await this.sheet(el => this.foodForm(el, this.yesterday(), true))) Home.render(); },
