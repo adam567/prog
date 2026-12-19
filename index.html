@@ -382,7 +382,7 @@ if (location.hostname.endsWith('github.io')) location.replace('https://ph3.azure
 // ===================== STORAGE =====================
 // localStorage is the working copy (so the app works offline in the gym);
 // every change is pushed to the server, which is the copy that lasts.
-const SYNC_KEYS = ['profile', 'program', 'workouts', 'cardio', 'activeWorkout', 'stravaGym', 'stravaAll', 'pushups', 'diet', 'foods'];
+const SYNC_KEYS = ['profile', 'program', 'workouts', 'cardio', 'activeWorkout', 'stravaGym', 'stravaAll', 'pushups', 'diet', 'foods', 'meals'];
 const Store = {
   get(k, def) {
     try { const v = localStorage.getItem('ph3_' + k); if (!v) return def; const p = JSON.parse(v); return p ?? def; }
@@ -404,6 +404,7 @@ const Store = {
       pushups: Store.get('pushups', []),
       diet: Store.get('diet', null),
       foods: Store.get('foods', []),
+      meals: Store.get('meals', []),
     };
   }
 };
@@ -1815,7 +1816,8 @@ const Foods = {
   per(f) { return f.basis === 'u' ? `per ${f.unit || 'serving'}` : 'per 100 g'; },
   qtyLabel(e) {
     if (e.basis === 'u') return `${e.qty} ${e.unit || 'serving'}`;
-    return e.n ? `${e.n} ${e.unit}${e.n === 1 ? '' : 's'} (${Math.round(e.qty)} g)` : `${Math.round(e.qty)} g`;
+    const pl = e.n === 1 || /^(oz|tsp|tbsp|g|ml|lb|rounded tsp)$/i.test(e.unit) ? '' : 's';
+    return e.n ? `${e.n} ${e.unit}${pl} (${Math.round(e.qty)} g)` : `${Math.round(e.qty)} g`;
   },
   // Use count and last amount per food: MyFitnessPal history, then every day logged here.
   usage() {
@@ -1827,6 +1829,16 @@ const Foods = {
     }));
     return u;
   },
+};
+
+// Synced doc 'meals' = saved meals he logs with one tap:
+//   [{ id, name, meal (slot it shows in; null = every slot), items: [{ food, qty, n }] }]
+// Items point at foods, so fixing a food's numbers fixes the meal too.
+const Meals = {
+  list() { return Store.get('meals', []) || []; },
+  save(l) { Store.set('meals', l); },
+  kcal(ml) { return Math.round(ml.items.reduce((s, it) => { const f = Foods.get(it.food); return s + (f ? Foods.scale(f, it.qty).kcal : 0); }, 0)); },
+  desc(ml) { return ml.items.map(it => { const f = Foods.get(it.food); return f ? `${Foods.qtyLabel({ ...it, basis: f.basis, unit: f.unit })} ${f.name}` : '?'; }).join(' · '); },
 };
 
 const Food = {
@@ -1867,18 +1879,71 @@ const Food = {
       ${day && !es.length ? `<div class="text-sm text-dim mt-8">Totals only for this day (entered at check-in). Adding foods replaces them.</div>` : ''}</div>`;
     this.MEALS.forEach(m => {
       const me = es.filter(e => e.meal === m), kc = Math.round(me.reduce((s, e) => s + e.kcal, 0));
-      html += `<div class="card"><div class="row" style="align-items:center"><div class="card-title flex-1" style="margin:0">${m}</div><span class="text-sm text-dim" style="margin-right:8px">${kc ? kc + ' kcal' : ''}</span><button class="btn-xs btn-outline" onclick="Food.add('${m}')">+ Add</button></div>
+      html += `<div class="card"><div class="row" style="align-items:center"><div class="card-title flex-1" style="margin:0">${m}</div><span class="text-sm text-dim" style="margin-right:8px">${kc ? kc + ' kcal' : ''}</span><button class="btn-xs btn-outline" onclick="Food.add('${m}')">+ Add</button></div>${this.quick(m, me)}
         ${me.map(e => `<div class="row mt-8" style="align-items:center;cursor:pointer;border-top:1px solid var(--surface2);padding-top:6px" onclick="Food.editEntry('${e.id}')">
           <div class="flex-1" style="min-width:0"><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(e.name)}</div>
           <div class="text-sm text-dim">${Foods.qtyLabel(e)} · P ${Math.round(e.p)} · C ${Math.round(e.c)} · F ${Math.round(e.f)}</div>
           ${e.flag ? `<div class="text-sm" style="color:var(--warning)">⚠ ${esc(e.flag)}</div>` : ''}</div>
-          <div style="font-weight:700;margin-left:8px">${e.kcal}</div></div>`).join('')}</div>`;
+          <div style="font-weight:700;margin-left:8px">${e.kcal}</div></div>`).join('')}
+        ${me.length ? `<div class="mt-8" style="text-align:right"><a class="text-sm text-dim" style="text-decoration:underline;cursor:pointer" onclick="Food.saveMeal('${m}')">Save as a meal</a></div>` : ''}</div>`;
     });
     const prev = this.entries(addDays(date, -1));
     html += `<div class="row gap-8">${prev.length ? `<button class="btn btn-sm btn-outline" onclick="Food.copyPrev()">Copy previous day</button>` : ''}
       ${!es.length ? `<button class="btn btn-sm btn-outline" onclick="Food.totalsOnly()">Enter totals only</button>` : ''}</div>
-      <button class="btn btn-sm btn-outline mt-8" onclick="Food.manage()">My foods (${Foods.list().length})</button>`;
+      <div class="row gap-8 mt-8"><button class="btn btn-sm btn-outline" onclick="Food.manage()">My foods (${Foods.list().length})</button><button class="btn btn-sm btn-outline" onclick="Food.manageMeals()">My meals (${Meals.list().length})</button></div>`;
     document.getElementById('page-food').innerHTML = html;
+  },
+  // ---- one-tap logging: saved meals for this slot, or "same as last time" ----
+  quick(m, me) {
+    const chip = (on, label, sub) => `<button class="btn-xs btn-outline" style="width:auto;text-align:left" onclick="${on}">${label}${sub ? ` <span class="text-dim">${sub}</span>` : ''}</button>`;
+    const chips = Meals.list().filter(x => !x.meal || x.meal === m).map(x => chip(`Food.logMeal('${x.id}','${m}')`, '+ ' + esc(x.name), Meals.kcal(x)));
+    const last = !me.length && this.lastMeal(m);
+    if (last) chips.push(chip(`Food.repeatLast('${m}')`, `↻ Same as ${Schedule.fmt(last.date)}`, Math.round(last.es.reduce((s, e) => s + e.kcal, 0))));
+    return chips.length ? `<div class="row gap-8 mt-8" style="flex-wrap:wrap">${chips.join('')}</div>` : '';
+  },
+  lastMeal(m) {
+    const days = Diet.doc().days, has = d => (days[d].entries || []).some(e => e.meal === m);
+    const d = Object.keys(days).filter(x => x < this.date && has(x)).sort().pop();
+    return d ? { date: d, es: days[d].entries.filter(e => e.meal === m) } : null;
+  },
+  entryFor(f, qty, n, m, i) {
+    const e = { id: 'e' + Date.now().toString(36) + i, meal: m, food: f.id, name: f.name, qty, basis: f.basis, ...Foods.scale(f, qty) };
+    if (f.basis === 'u') e.unit = f.unit;
+    if (n) { e.n = n; e.unit = f.unit; }
+    return e;
+  },
+  addEntries(add, label) {
+    if (!add.length) return;
+    const date = this.date, before = this.entries(date);
+    this.setEntries(date, before.concat(add)); this.render(); Checkin.recheck();
+    toast(label, 'Undo', () => { this.setEntries(date, before); this.render(); });
+  },
+  logMeal(id, m) {
+    const ml = Meals.list().find(x => x.id === id); if (!ml) return;
+    this.addEntries(ml.items.map((it, i) => { const f = Foods.get(it.food); return f && this.entryFor(f, it.qty, it.n, m, i); }).filter(Boolean), `Logged ${ml.name}`);
+  },
+  repeatLast(m) {
+    const l = this.lastMeal(m); if (!l) return;
+    this.addEntries(l.es.map((e, i) => ({ ...e, id: 'e' + Date.now().toString(36) + i, flag: undefined })), `Copied ${m.toLowerCase()} from ${Schedule.fmt(l.date)}`);
+  },
+  async saveMeal(m) {
+    const es = this.entries().filter(e => e.meal === m); if (!es.length) return;
+    const name = await Ask.text('Save as a meal', es.map(e => e.name).join(', '), { value: es.length === 1 ? es[0].name : '', placeholder: 'Name (e.g. Usual breakfast)' });
+    if (!name || !name.trim()) return;
+    const l = Meals.list(); l.push({ id: 'm' + Date.now().toString(36), name: name.trim(), meal: m, items: es.map(e => ({ food: e.food, qty: e.qty, ...(e.n ? { n: e.n } : {}) })) });
+    Meals.save(l); this.render(); toast(`Saved. It's a one-tap button on ${m} now.`);
+  },
+  manageMeals() {
+    const l = Meals.list();
+    Ask.open(`${Ask.head('My meals', 'One tap logs the whole thing. Make one with "Save as a meal" under any meal you log.')}
+      <div style="max-height:60vh;overflow:auto" class="mt-8">${l.map(x => `<div style="padding:8px 4px;border-top:1px solid var(--surface2)">
+        <div class="row" style="align-items:center"><div class="flex-1"><strong>${esc(x.name)}</strong> <span class="text-sm text-dim">${Meals.kcal(x)} kcal · ${x.meal || 'any meal'}</span></div>
+        <button class="btn-xs btn-outline ren" data-id="${x.id}" style="width:auto">Rename</button> <button class="btn-xs btn-danger del" data-id="${x.id}" style="width:auto;margin-left:4px">Delete</button></div>
+        <div class="text-sm text-dim">${esc(Meals.desc(x))}</div></div>`).join('') || '<div class="text-dim text-sm">None yet.</div>'}</div>`,
+      (el, close) => {
+        el.querySelectorAll('.del').forEach(b => b.onclick = () => { const all = Meals.list(), gone = all.find(x => x.id === b.dataset.id); Meals.save(all.filter(x => x !== gone)); close(null); this.render(); toast(`Deleted ${gone.name}`, 'Undo', () => { Meals.save(Meals.list().concat(gone)); this.render(); }); });
+        el.querySelectorAll('.ren').forEach(b => b.onclick = async () => { close(null); const all = Meals.list(), x = all.find(y => y.id === b.dataset.id); const n = await Ask.text('Rename meal', '', { value: x.name }); if (n && n.trim()) { x.name = n.trim(); Meals.save(all); } this.render(); this.manageMeals(); });
+      });
   },
   async totalsOnly() { if (await Checkin.sheet(el => Checkin.foodForm(el, this.date, true))) this.render(); },
   copyPrev() {
@@ -5419,6 +5484,7 @@ const Settings = {
         if (data.pushups) Store.set('pushups', data.pushups);
         if (data.diet) Store.set('diet', data.diet);
         if (data.foods) Store.set('foods', data.foods);
+        if (data.meals) Store.set('meals', data.meals);
         toast('Data imported');
         Nav.go('home');
       } catch {
