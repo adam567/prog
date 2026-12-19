@@ -264,6 +264,7 @@ input:focus,select:focus{outline:none;border-color:var(--primary)}
 </div>
 
 <!-- HISTORY PAGE -->
+<div id="page-food" class="page"></div>
 <div id="page-history" class="page">
   <div class="brand-header"><div class="brand-logo">PH3</div><div><h1>Progress</h1><div class="brand-sub">PH3 schedule, lifts, history</div></div></div>
   <div id="history-content"></div>
@@ -358,6 +359,10 @@ input:focus,select:focus{outline:none;border-color:var(--primary)}
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
     Cardio
   </button>
+  <button onclick="Food.open()" id="nav-food">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 2v9a3 3 0 006 0V2M10 2v20M17 2c-1.7 1-3 3.5-3 7s1.3 4 3 4v9"/></svg>
+    Food
+  </button>
   <button onclick="Nav.go('history')" id="nav-history">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="10"/></svg>
     Progress
@@ -377,7 +382,7 @@ if (location.hostname.endsWith('github.io')) location.replace('https://ph3.azure
 // ===================== STORAGE =====================
 // localStorage is the working copy (so the app works offline in the gym);
 // every change is pushed to the server, which is the copy that lasts.
-const SYNC_KEYS = ['profile', 'program', 'workouts', 'cardio', 'activeWorkout', 'stravaGym', 'stravaAll', 'pushups', 'diet'];
+const SYNC_KEYS = ['profile', 'program', 'workouts', 'cardio', 'activeWorkout', 'stravaGym', 'stravaAll', 'pushups', 'diet', 'foods'];
 const Store = {
   get(k, def) {
     try { const v = localStorage.getItem('ph3_' + k); if (!v) return def; const p = JSON.parse(v); return p ?? def; }
@@ -398,6 +403,7 @@ const Store = {
       activeWorkout: Store.get('activeWorkout', null),
       pushups: Store.get('pushups', []),
       diet: Store.get('diet', null),
+      foods: Store.get('foods', []),
     };
   }
 };
@@ -1108,6 +1114,8 @@ const Nav = {
     if (page === 'cardio') Cardio.render();
     if (page === 'history') History.render();
     if (page === 'settings') Settings.render();
+    if (page === 'food') Food.render();
+    else if (page !== 'workout' && page !== 'setup' && typeof Checkin !== 'undefined') setTimeout(() => Checkin.maybeRun(), 0);
     if (page !== 'workout') Timer.stop();
     else if (typeof Workout !== 'undefined' && Workout.data && !Workout.data.pausedAt) Timer.keepAwake();
   }
@@ -1586,11 +1594,11 @@ const Diet = {
   progressCard() {
     const rows = this.recent(7), have = rows.filter(r => r.e);
     const avg = k => have.length ? Math.round(have.reduce((s, r) => s + (+r.e[k] || 0), 0) / have.length) : '–';
-    const tr = rows.map(r => `<tr onclick="Diet.edit('${r.date}')" style="cursor:pointer"><td>${Schedule.fmt(r.date)}</td>${r.e ? `<td>${r.e.cal}</td><td>${r.e.p}</td><td>${r.e.c}</td><td>${r.e.f}</td>` : TimeOff.isOff(r.date) ? `<td colspan="4" class="text-dim">time off</td>` : `<td colspan="4" style="color:var(--danger)">not logged</td>`}</tr>`).join('');
-    return `<div class="card"><div class="row" style="align-items:center"><div class="card-title flex-1" style="margin:0">Food</div><button class="btn-xs btn-outline" onclick="Diet.edit()">Log a day</button></div>
+    const tr = rows.map(r => `<tr onclick="Food.open('${r.date}')" style="cursor:pointer"><td>${Schedule.fmt(r.date)}</td>${r.e ? `<td>${r.e.cal}</td><td>${r.e.p}</td><td>${r.e.c}</td><td>${r.e.f}</td>` : TimeOff.isOff(r.date) ? `<td colspan="4" class="text-dim">time off</td>` : `<td colspan="4" style="color:var(--danger)">not logged</td>`}</tr>`).join('');
+    return `<div class="card"><div class="row" style="align-items:center"><div class="card-title flex-1" style="margin:0">Food</div><button class="btn-xs btn-outline" onclick="Food.open()">Food log</button></div>
       <table class="wk-table mt-8"><tr class="text-dim"><td>Day</td><td>kcal</td><td>P</td><td>C</td><td>F</td></tr>${tr}
       <tr style="font-weight:700"><td>7-day avg</td><td>${avg('cal')}</td><td>${avg('p')}</td><td>${avg('c')}</td><td>${avg('f')}</td></tr></table>
-      <div class="text-sm text-dim mt-8">${have.length}/7 days logged. Averages count logged days only. Tap a day to fix it.</div></div>`;
+      <div class="text-sm text-dim mt-8">${have.length}/7 days logged. Averages count logged days only. Tap a day to open it.</div></div>`;
   },
 };
 
@@ -1617,7 +1625,9 @@ const Checkin = {
     this.isOpen = true;
     try {
       if (n.weight) await this.gate(el => this.weightForm(el));
-      if (this.needs().food) await this.gate(el => this.foodForm(el, this.yesterday(), false));
+      if (this.needs().food && await this.gate(el => this.foodForm(el, this.yesterday(), false)) === 'log') {
+        this.isOpen = false; Food.open(this.yesterday()); toast("Log yesterday. Leave this page without doing it and I'm back."); return;
+      }
     } finally { this.isOpen = false; }
     if (Nav.current === 'home') Home.render();
   },
@@ -1681,11 +1691,11 @@ const Checkin = {
     el.innerHTML = `<div class="panel">
       ${editing ? '' : `<div class="ci-step">Daily check-in · 2 of 2</div>`}
       <div class="ci-title">${editing ? 'Food for' : "Yesterday's food"}</div>
-      ${editing ? `<input type="date" class="ci-date mt-8" value="${date}" max="${localDate()}">` : `<div class="text-dim mt-8">${Schedule.fmt(date)}. Open MyFitnessPal and copy the totals. All of it, including the stuff you'd rather forget.</div>`}
+      ${editing ? `<input type="date" class="ci-date mt-8" value="${date}" max="${localDate()}">` : `<div class="text-dim mt-8">${Schedule.fmt(date)}. Totals for the day, or log it food by food. All of it, including the stuff you'd rather forget.</div>`}
       <div class="ci-grid mt-16">${f('p', 'Protein', 'g')}${f('c', 'Carbs', 'g')}${f('f', 'Fat', 'g')}${f('cal', 'Calories', 'kcal')}</div>
       <div class="text-sm text-dim mt-8 sum" style="min-height:1.2em"></div>
-      <button class="btn btn-success mt-16 save" disabled>Save</button>
-      ${editing ? `<button class="btn btn-sm btn-outline mt-8 cancel">Cancel</button>` : `<button class="ci-skip">I'd rather not admit what I ate</button>`}</div>`;
+      <button class="btn btn-success mt-16 save" disabled>Save totals</button>
+      ${editing ? `<button class="btn btn-sm btn-outline mt-8 cancel">Cancel</button>` : `<button class="btn btn-sm btn-outline mt-8 log">Log it food by food instead</button><button class="ci-skip">I'd rather not admit what I ate</button>`}</div>`;
     const get = k => { const v = el.querySelector(`[data-k="${k}"]`).value.trim(); return v === '' ? null : Math.max(0, Math.round(+v)); };
     const btn = el.querySelector('.save'), sum = el.querySelector('.sum');
     const upd = () => {
@@ -1709,6 +1719,7 @@ const Checkin = {
     };
     this.tap(el, '.save', save);
     this.tap(el, '.cancel', () => el._close(false));
+    this.tap(el, '.log', () => { el._close('log'); });
     this.tap(el, '.ci-skip', () => this.skipForm(el, 'food', () => this.foodForm(el, date, false)));
     upd();
     const first = el.querySelector('[data-k="p"]'); if (!editing) first.focus();
@@ -1774,7 +1785,201 @@ const Checkin = {
       <div class="text-sm mt-8">${what[0].toUpperCase() + what.slice(1)}.${sk ? " This stays here all day. Fix it and it goes away." : ''}</div>
       <div class="row gap-8 mt-8">${w ? `<button class="btn btn-sm btn-danger" onclick="Bodyweight.prompt()">Weigh in</button>` : ''}${f ? `<button class="btn btn-sm btn-danger" onclick="Checkin.logYesterday()">Log yesterday</button>` : ''}</div></div>`;
   },
-  async logYesterday() { if (await this.sheet(el => this.foodForm(el, this.yesterday(), true))) Home.render(); },
+  logYesterday() { Food.open(this.yesterday()); },
+};
+
+// ===================== FOOD LOG =====================
+// PH3's own food diary (replaces MyFitnessPal). Everything is in grams where
+// the food allows; count foods (tortillas, bars) use pieces.
+// Synced doc 'foods' = [{ id, name, brand, basis: 'g'|'u', unit, unitG, kcal, p, c, f, custom }]
+//   basis 'g': numbers are per 100 g; basis 'u': per 1 unit (piece/scoop/...).
+// diet.days[date].entries = [{ id, meal, food, name, qty, basis, unit, kcal, p, c, f, flag }]
+//   (qty in grams for basis 'g'); the day's p/c/f/cal are the sum of its entries.
+// 2026 history was imported from his MyFitnessPal diary (tools/mfp_import.py).
+const Foods = {
+  list() { return Store.get('foods', []) || []; },
+  get(id) { return this.list().find(f => f.id === id) || null; },
+  save(l) { Store.set('foods', l); },
+  upsert(f) { const l = this.list().filter(x => x.id !== f.id); l.push(f); this.save(l); },
+  // Macros for qty of a food (qty in g for basis g, in units for basis u).
+  scale(f, qty) {
+    const k = f.basis === 'u' ? qty : qty / 100, r = v => Math.round(v * k * 10) / 10;
+    return { kcal: Math.round(f.kcal * k), p: r(f.p), c: r(f.c), f: r(f.f) };
+  },
+  per(f) { return f.basis === 'u' ? `per ${f.unit || 'serving'}` : 'per 100 g'; },
+  qtyLabel(e) { return e.basis === 'u' ? `${e.qty} ${e.unit || 'serving'}` : `${Math.round(e.qty)} g`; },
+  // Use count and last qty per food, from every logged day (most used first in search).
+  usage() {
+    const u = {}, days = Diet.doc().days;
+    Object.keys(days).sort().forEach(d => (days[d].entries || []).forEach(e => {
+      const x = u[e.food] = u[e.food] || { n: 0, last: null, qty: null };
+      x.n++; x.last = d; x.qty = e.qty;
+    }));
+    return u;
+  },
+};
+
+const Food = {
+  date: null, MEALS: ['Breakfast', 'Lunch', 'Dinner', 'Snacks'],
+  DEFAULT_GOALS: { cal: 2100, p: 263, c: 53, f: 93 }, // from his MyFitnessPal goals
+  goals() { return { ...this.DEFAULT_GOALS, ...(((Store.get('profile', {}) || {}).dietGoals) || {}) }; },
+  open(date) { this.date = date || localDate(); Nav.go('food'); },
+  shift(n) { this.date = addDays(this.date || localDate(), n); if (this.date > localDate()) this.date = localDate(); this.render(); },
+  entries(date = this.date) { const d = Diet.day(date); return (d && d.entries) || []; },
+  // Write a day's entries and recompute its totals. No entries = no day.
+  setEntries(date, es) {
+    const d = Diet.doc();
+    if (!es.length) delete d.days[date];
+    else {
+      const sum = k => es.reduce((s, e) => s + (+e[k] || 0), 0);
+      d.days[date] = { ...(d.days[date] || {}), entries: es, cal: Math.round(sum('kcal')), p: Math.round(sum('p')), c: Math.round(sum('c')), f: Math.round(sum('f')), at: Date.now() };
+    }
+    Diet.save(d);
+  },
+  bar(label, val, goal, unit, invert) {
+    const pct = goal ? Math.min(100, val / goal * 100) : 0, over = val > goal;
+    const col = over ? (invert ? 'var(--success)' : 'var(--danger)') : (invert ? 'var(--warning)' : 'var(--primary)');
+    const left = Math.round(goal - val);
+    return `<div class="mt-8"><div class="row text-sm" style="justify-content:space-between"><span>${label}</span><span><strong>${Math.round(val)}</strong> / ${goal}${unit} <span class="text-dim">· ${left >= 0 ? `${left} left` : `${-left} over`}</span></span></div>
+      <div style="height:8px;background:var(--surface2);border-radius:4px;margin-top:3px"><div style="height:8px;width:${pct}%;background:${col};border-radius:4px"></div></div></div>`;
+  },
+  render() {
+    if (!this.date) this.date = localDate();
+    const date = this.date, es = this.entries(), g = this.goals(), day = Diet.day(date);
+    const t = day || { cal: 0, p: 0, c: 0, f: 0 };
+    const isToday = date === localDate(), label = isToday ? 'Today' : date === addDays(localDate(), -1) ? 'Yesterday' : Schedule.fmt(date);
+    let html = `<div class="brand-header"><div class="brand-logo">PH3</div><div><h1>Food</h1><div class="brand-sub">In grams. Your foods first.</div></div></div>
+      <div class="row gap-8 mb-8" style="align-items:center"><button class="btn-xs btn-outline" onclick="Food.shift(-1)">‹</button>
+        <label class="flex-1 text-center" style="font-weight:700;position:relative">${label}<input type="date" value="${date}" max="${localDate()}" onchange="if(this.value){Food.date=this.value;Food.render()}" style="position:absolute;inset:0;opacity:0"></label>
+        <button class="btn-xs btn-outline" onclick="Food.shift(1)" ${isToday ? 'disabled' : ''}>›</button></div>`;
+    html += `<div class="card"><div class="row" style="align-items:baseline"><div class="flex-1"><span style="font-size:1.8rem;font-weight:800">${Math.round(g.cal - t.cal)}</span> <span class="text-dim">kcal ${g.cal - t.cal >= 0 ? 'left' : 'OVER'}</span></div><button class="btn-xs btn-outline" onclick="Food.editGoals()">Goals</button></div>
+      ${this.bar('Calories', t.cal, g.cal, '')}${this.bar('Protein', t.p, g.p, ' g', true)}${this.bar('Carbs', t.c, g.c, ' g')}${this.bar('Fat', t.f, g.f, ' g')}
+      ${day && !es.length ? `<div class="text-sm text-dim mt-8">Totals only for this day (entered at check-in). Adding foods replaces them.</div>` : ''}</div>`;
+    this.MEALS.forEach(m => {
+      const me = es.filter(e => e.meal === m), kc = Math.round(me.reduce((s, e) => s + e.kcal, 0));
+      html += `<div class="card"><div class="row" style="align-items:center"><div class="card-title flex-1" style="margin:0">${m}</div><span class="text-sm text-dim" style="margin-right:8px">${kc ? kc + ' kcal' : ''}</span><button class="btn-xs btn-outline" onclick="Food.add('${m}')">+ Add</button></div>
+        ${me.map(e => `<div class="row mt-8" style="align-items:center;cursor:pointer;border-top:1px solid var(--surface2);padding-top:6px" onclick="Food.editEntry('${e.id}')">
+          <div class="flex-1" style="min-width:0"><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(e.name)}</div>
+          <div class="text-sm text-dim">${Foods.qtyLabel(e)} · P ${Math.round(e.p)} · C ${Math.round(e.c)} · F ${Math.round(e.f)}</div>
+          ${e.flag ? `<div class="text-sm" style="color:var(--warning)">⚠ ${esc(e.flag)}</div>` : ''}</div>
+          <div style="font-weight:700;margin-left:8px">${e.kcal}</div></div>`).join('')}</div>`;
+    });
+    const prev = this.entries(addDays(date, -1));
+    html += `<div class="row gap-8">${prev.length ? `<button class="btn btn-sm btn-outline" onclick="Food.copyPrev()">Copy previous day</button>` : ''}
+      ${!es.length ? `<button class="btn btn-sm btn-outline" onclick="Food.totalsOnly()">Enter totals only</button>` : ''}</div>
+      <button class="btn btn-sm btn-outline mt-8" onclick="Food.manage()">My foods (${Foods.list().length})</button>`;
+    document.getElementById('page-food').innerHTML = html;
+  },
+  async totalsOnly() { if (await Checkin.sheet(el => Checkin.foodForm(el, this.date, true))) this.render(); },
+  copyPrev() {
+    const src = this.entries(addDays(this.date, -1)); if (!src.length) return;
+    const es = this.entries().concat(src.map((e, i) => ({ ...e, id: 'e' + Date.now().toString(36) + i, flag: undefined })));
+    this.setEntries(this.date, es); this.render(); toast(`Copied ${src.length} foods`, 'Undo', () => { this.setEntries(this.date, es.slice(0, es.length - src.length)); this.render(); });
+  },
+  async editGoals() {
+    const g = this.goals();
+    const r = await Ask.open(`${Ask.head('Daily goals')}
+      <div class="ci-grid mt-16">${[['cal', 'Calories', 'kcal'], ['p', 'Protein', 'g'], ['c', 'Carbs', 'g'], ['f', 'Fat', 'g']].map(([k, l, u]) => `<label class="ci-field"><span>${l} (${u})</span><input type="number" inputmode="numeric" data-k="${k}" value="${g[k]}"></label>`).join('')}</div>
+      <button class="btn btn-success mt-16 ok">Save</button>`, (el, close, tap) => tap('.ok', () => {
+        const o = {}; el.querySelectorAll('[data-k]').forEach(i => { const v = parseInt(i.value); if (v > 0) o[i.dataset.k] = v; }); close(o);
+      }));
+    if (!r) return;
+    const p = Store.get('profile', {}) || {}; p.dietGoals = { ...g, ...r }; Store.set('profile', p); this.render();
+  },
+
+  // ---- add a food: search -> amount ----
+  add(meal) {
+    const u = Foods.usage();
+    let q = '';
+    Ask.open(`${Ask.head(`Add to ${meal}`)}
+      <div class="row gap-8 mt-8"><input type="search" class="flex-1 q" placeholder="Search your foods" autocomplete="off" style="font-size:1.1rem"><button class="btn btn-sm btn-outline new" style="width:auto">+ New</button></div>
+      <div class="list mt-8" style="max-height:55vh;overflow:auto"></div>`, (el, close, tap) => {
+      const list = el.querySelector('.list'), inp = el.querySelector('.q');
+      const draw = () => {
+        const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+        const fs = Foods.list().filter(f => words.every(w => (f.name + ' ' + (f.brand || '')).toLowerCase().includes(w)))
+          .sort((a, b) => ((u[b.id] || {}).n || 0) - ((u[a.id] || {}).n || 0) || (b.custom - a.custom) || a.name.localeCompare(b.name)).slice(0, 60);
+        list.innerHTML = fs.map(f => `<div class="pick" data-id="${f.id}" style="padding:10px 4px;border-top:1px solid var(--surface2);cursor:pointer">
+          <div>${esc(f.name)}${f.custom ? ' <span class="chip" style="background:var(--surface3)">mine</span>' : ''}</div>
+          <div class="text-sm text-dim">${Math.round(f.kcal)} kcal · P ${Math.round(f.p)} · C ${Math.round(f.c)} · F ${Math.round(f.f)} ${Foods.per(f)}${(u[f.id] || {}).n ? ` · logged ${u[f.id].n}×` : ''}</div></div>`).join('')
+          || `<div class="text-dim text-sm mt-8">No match. Tap + New to add it.</div>`;
+        list.querySelectorAll('.pick').forEach(d => d.onclick = () => { close(null); this.amount(Foods.get(d.dataset.id), meal); });
+      };
+      inp.oninput = () => { q = inp.value; draw(); };
+      tap('.new', () => { close(null); this.newFood(meal, q); });
+      draw(); inp.focus();
+    });
+  },
+  // Amount sheet for a new entry (entry = existing one to edit).
+  amount(f, meal, entry) {
+    const u = Foods.usage()[f.id], isU = f.basis === 'u';
+    const def = entry ? entry.qty : u && u.qty ? u.qty : isU ? 1 : 100;
+    Ask.open(`${Ask.head(f.name, `${Math.round(f.kcal)} kcal · P ${f.p} · C ${f.c} · F ${f.f} ${Foods.per(f)}`)}
+      <div class="row gap-8 mt-16" style="align-items:center"><input type="number" inputmode="decimal" class="flex-1 qty" value="${def}" style="font-size:1.6rem"><span class="text-dim" style="min-width:60px">${isU ? esc(f.unit || 'serving') : 'grams'}</span></div>
+      ${f.unitG ? `<div class="text-sm text-dim mt-8">1 ${esc(f.unit)} ≈ ${f.unitG} g</div>` : ''}
+      <div class="text-center mt-16 sum" style="font-size:1.1rem"></div>
+      <div class="row gap-8 mt-16">${this.MEALS.map(m => `<button class="band-btn meal ${m === meal ? 'active' : ''}" data-m="${m}" style="flex:1">${m}</button>`).join('')}</div>
+      <button class="btn btn-success mt-16 ok">${entry ? 'Save' : 'Add'}</button>
+      ${entry ? `<button class="btn btn-sm btn-danger mt-8 del">Delete</button>` : ''}`, (el, close, tap) => {
+      const qi = el.querySelector('.qty'), sum = el.querySelector('.sum');
+      let m = meal;
+      const val = () => { const v = parseFloat(String(qi.value).replace(',', '.')); return v > 0 ? v : 0; };
+      const upd = () => { const v = val(), s = Foods.scale(f, v); sum.innerHTML = v ? `<strong>${s.kcal} kcal</strong> · P ${s.p} · C ${s.c} · F ${s.f}` : '<span class="text-dim">Enter an amount</span>'; };
+      el.querySelectorAll('.meal').forEach(b => b.onclick = () => { m = b.dataset.m; el.querySelectorAll('.meal').forEach(x => x.classList.toggle('active', x === b)); });
+      const ok = () => {
+        const v = val(); if (!v) return;
+        const e = { id: entry ? entry.id : 'e' + Date.now().toString(36), meal: m, food: f.id, name: f.name, qty: Math.round(v * 10) / 10, basis: f.basis, ...Foods.scale(f, v) };
+        if (isU) e.unit = f.unit;
+        const es = this.entries().filter(x => !entry || x.id !== entry.id); es.push(e);
+        this.setEntries(this.date, es); close(true); this.render(); Checkin.recheck();
+      };
+      qi.oninput = upd; qi.onkeydown = ev => { if (ev.key === 'Enter') ok(); };
+      tap('.ok', ok);
+      tap('.del', () => { this.setEntries(this.date, this.entries().filter(x => x.id !== entry.id)); close(true); this.render(); });
+      upd(); qi.focus(); qi.select();
+    });
+  },
+  editEntry(id) {
+    const e = this.entries().find(x => x.id === id); if (!e) return;
+    // Entries keep their own numbers; a food missing from the library edits as a per-amount food.
+    const f = Foods.get(e.food) || { id: e.food, name: e.name, basis: e.basis, unit: e.unit,
+      kcal: e.kcal / (e.basis === 'u' ? e.qty : e.qty / 100), p: e.p / (e.basis === 'u' ? e.qty : e.qty / 100), c: e.c / (e.basis === 'u' ? e.qty : e.qty / 100), f: e.f / (e.basis === 'u' ? e.qty : e.qty / 100) };
+    this.amount(f, e.meal, e);
+  },
+  // Create (or edit) one of his own foods. Default: per 100 g.
+  newFood(meal, name = '', food) {
+    const f = food || { basis: 'g' };
+    Ask.open(`${Ask.head(food ? 'Edit food' : 'New food', 'From the label, or your own recipe math.')}
+      <input type="text" class="nm mt-8" placeholder="Name (e.g. Chicken Soup - Chicken Thigh)" value="${esc(food ? food.name : name)}" style="width:100%">
+      <input type="text" class="br mt-8" placeholder="Brand (optional, e.g. Homemade)" value="${esc(f.brand || '')}" style="width:100%">
+      <div class="row gap-8 mt-8"><button class="band-btn bs ${f.basis !== 'u' ? 'active' : ''}" data-b="g" style="flex:1">Per 100 g</button><button class="band-btn bs ${f.basis === 'u' ? 'active' : ''}" data-b="u" style="flex:1">Per piece</button></div>
+      <input type="text" class="un mt-8" placeholder="Piece name (e.g. tortilla, scoop)" value="${esc(f.unit || '')}" style="width:100%;${f.basis === 'u' ? '' : 'display:none'}">
+      <div class="ci-grid mt-8">${[['p', 'Protein g'], ['c', 'Carbs g'], ['f', 'Fat g'], ['kcal', 'Calories']].map(([k, l]) => `<label class="ci-field"><span>${l}</span><input type="number" inputmode="decimal" data-k="${k}" value="${f[k] != null ? f[k] : ''}"></label>`).join('')}</div>
+      <div class="text-sm text-dim mt-8 hint">Calories fill in from the macros if left blank.</div>
+      <button class="btn btn-success mt-16 ok">Save food</button>`, (el, close, tap) => {
+      let b = f.basis === 'u' ? 'u' : 'g';
+      el.querySelectorAll('.bs').forEach(x => x.onclick = () => { b = x.dataset.b; el.querySelectorAll('.bs').forEach(y => y.classList.toggle('active', y === x)); el.querySelector('.un').style.display = b === 'u' ? '' : 'none'; });
+      tap('.ok', () => {
+        const nm = el.querySelector('.nm').value.trim(); if (!nm) return toast('Name it first');
+        const n = k => { const v = el.querySelector(`[data-k="${k}"]`).value.trim(); return v === '' ? null : +v; };
+        const p = n('p') || 0, c = n('c') || 0, fa = n('f') || 0;
+        const out = { ...(food || {}), id: food ? food.id : 'u' + Date.now().toString(36), name: nm, brand: el.querySelector('.br').value.trim(), basis: b,
+          kcal: n('kcal') ?? Diet.calc(p, c, fa), p, c, f: fa, custom: true };
+        if (b === 'u') out.unit = el.querySelector('.un').value.trim() || 'serving'; else delete out.unit;
+        Foods.upsert(out); close(true);
+        if (meal) this.amount(out, meal); else this.manage();
+      });
+      el.querySelector('.nm').focus();
+    });
+  },
+  manage() {
+    Ask.open(`${Ask.head('My foods', 'Tap one to fix its numbers.')}<button class="btn btn-sm btn-outline mt-8 new">+ New food</button>
+      <div style="max-height:60vh;overflow:auto" class="mt-8">${Foods.list().slice().sort((a, b) => (b.custom - a.custom) || a.name.localeCompare(b.name)).map(f => `<div class="pick" data-id="${f.id}" style="padding:8px 4px;border-top:1px solid var(--surface2);cursor:pointer">${esc(f.name)}<div class="text-sm text-dim">${Math.round(f.kcal)} kcal · P ${f.p} · C ${f.c} · F ${f.f} ${Foods.per(f)}</div></div>`).join('')}</div>`,
+      (el, close, tap) => {
+        tap('.new', () => { close(null); this.newFood(null); });
+        el.querySelectorAll('.pick').forEach(d => d.onclick = () => { close(null); this.newFood(null, '', Foods.get(d.dataset.id)); });
+      });
+  },
 };
 
 // ===================== PUSHUPS =====================
@@ -5184,6 +5389,7 @@ const Settings = {
         if (data.stravaAll) Store.set('stravaAll', data.stravaAll);
         if (data.pushups) Store.set('pushups', data.pushups);
         if (data.diet) Store.set('diet', data.diet);
+        if (data.foods) Store.set('foods', data.foods);
         toast('Data imported');
         Nav.go('home');
       } catch {

@@ -7,3 +7,6 @@ __pycache__/
 # local secrets
 strava_pw.txt
 *_pw.txt
+
+# MyFitnessPal export (personal diary data)
+tools/*.tsv
