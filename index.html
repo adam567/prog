@@ -1899,12 +1899,13 @@ const Food = {
       <div class="row gap-8 mb-8" style="align-items:center"><button class="btn-xs btn-outline" onclick="Food.shift(-1)">‹</button>
         <label class="flex-1 text-center" style="font-weight:700;position:relative">${label}<input type="date" value="${date}" max="${localDate()}" onchange="if(this.value){Food.date=this.value;Food.render()}" style="position:absolute;inset:0;opacity:0"></label>
         <button class="btn-xs btn-outline" onclick="Food.shift(1)" ${isToday ? 'disabled' : ''}>›</button></div>`;
-    html += `<div class="card"><div class="row" style="align-items:baseline"><div class="flex-1"><span style="font-size:1.8rem;font-weight:800">${Math.round(g.cal - t.cal)}</span> <span class="text-dim">kcal ${g.cal - t.cal >= 0 ? 'left' : 'OVER'}</span></div><button class="btn-xs btn-outline" onclick="Food.editGoals()">Goals</button></div>
+    html += `<div class="card"><div class="row" style="align-items:baseline"><div class="flex-1"><span style="font-size:1.8rem;font-weight:800;${g.cal - t.cal < 0 ? 'color:var(--danger)' : ''}">${Math.abs(Math.round(g.cal - t.cal))}</span> <span class="text-dim">kcal ${g.cal - t.cal >= 0 ? 'left' : 'over'}</span></div><button class="btn-xs btn-outline" onclick="Food.editGoals()">Goals</button></div>
       ${this.bar('Calories', t.cal, g.cal, '')}${this.bar('Protein', t.p, g.p, ' g', true)}${this.bar('Carbs', t.c, g.c, ' g')}${this.bar('Fat', t.f, g.f, ' g')}
       ${day && !es.length ? `<div class="text-sm text-dim mt-8">Totals only for this day (entered at check-in). Adding foods replaces them.</div>` : ''}</div>`;
     this.MEALS.forEach(m => {
       const me = es.filter(e => e.meal === m), kc = Math.round(me.reduce((s, e) => s + e.kcal, 0));
-      html += `<div class="card"><div class="row" style="align-items:center"><div class="card-title flex-1" style="margin:0">${m}</div><span class="text-sm text-dim" style="margin-right:8px">${kc ? kc + ' kcal' : ''}</span><button class="btn-xs btn-outline" onclick="Food.add('${m}')">+ Add</button></div>${this.quick(m, me)}
+      const mm = k => Math.round(me.reduce((s, e) => s + (+e[k] || 0), 0));
+      html += `<div class="card"><div class="row" style="align-items:center"><div class="card-title flex-1" style="margin:0">${m}</div><span class="text-sm text-dim" style="margin-right:8px;text-align:right">${kc ? `${kc} kcal<br>P ${mm('p')} · C ${mm('c')} · F ${mm('f')}` : ''}</span><button class="btn-xs btn-outline" onclick="Food.add('${m}')">+ Add</button></div>${this.quick(m, me)}
         ${me.map(e => `<div class="row mt-8" style="align-items:center;cursor:pointer;border-top:1px solid var(--surface2);padding-top:6px" onclick="Food.editEntry('${e.id}')">
           <div class="flex-1" style="min-width:0"><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(e.name)}</div>
           <div class="text-sm text-dim">${Foods.qtyLabel(e)} · P ${Math.round(e.p)} · C ${Math.round(e.c)} · F ${Math.round(e.f)}</div>
