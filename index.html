@@ -3395,10 +3395,21 @@ const Workout = {
   // Carries are logged in laps of a known route (the driveway: 72 ft out and
   // back = 48 yd per hand). One lap = one set; 2 laps in one go logs two sets,
   // splitting the time. Stored as yards so totals still add up.
+  // "In one go" can cover more sets than are left (doubling up on the last
+  // set): add rows copied from this set so each one gets its slice of the time.
+  extendSets(ei, si, idx, n) {
+    const ex = this.data.exercises[ei], s = ex.sets[si];
+    while (idx.length < n) {
+      ex.sets.push({ goalWeight: s.goalWeight, goalReps: s.goalReps, actualWeight: s.actualWeight, actualReps: s.actualReps,
+        isAmrap: false, isExtra: !this.data.adhoc && !s.isBackoff, isBackoff: !!s.isBackoff, isWarmup: false, done: false });
+      idx.push(ex.sets.length - 1);
+    }
+    return idx;
+  },
   carryLap() { return ((Store.get('profile', {}) || {}).carryLap) || 48; },
   askLaps(ei, si, next, next2) {
     const ex = this.data.exercises[ei], s = ex.sets[si], lap = this.carryLap();
-    const max = next2 >= 0 ? 3 : next >= 0 ? 2 : 1;
+    const max = 3; // laps past the sets left add sets
     let el = document.getElementById('reps-sheet');
     if (el) el.remove();
     el = document.createElement('div');
@@ -3411,7 +3422,7 @@ const Workout = {
     </div>`;
     const finish = () => { this.save(); el.remove(); this.render(); };
     el.querySelectorAll('.chips button').forEach(b => b.onclick = () => {
-      const n = +b.dataset.n, idx = [si, next, next2].slice(0, n);
+      const n = +b.dataset.n, idx = this.extendSets(ei, si, [si, next, next2].filter(k => k >= 0).slice(0, n), n);
       const t0 = s.startedAt, t1 = s.endedAt;
       idx.forEach((k, j) => {
         const t = ex.sets[k];
@@ -3451,6 +3462,8 @@ const Workout = {
     // Every unfinished set after this one: any of them may have been done in the same go.
     const later = ex.sets.map((x, i) => i).filter(i => i > si && !ex.sets[i].done && !ex.sets[i].isWarmup);
     let group = 1;
+    // Always offer at least 3: on the last set, doubling up adds the extra rows.
+    const groupMax = Math.max(later.length + 1, 3);
     const chips = [];
     // Some exercises have their own one-tap range (pushups: never fewer than 8).
     const fixed = REP_CHIPS[ex.name];
@@ -3469,7 +3482,7 @@ const Workout = {
     el.innerHTML = `<div class="panel">
       <div style="font-weight:700;font-size:1.1rem">${esc(this.setName(ei, si))}: ${yd ? 'yards per side?' : 'how many reps?'}</div>
       <div class="text-dim text-sm mt-8">${s.actualWeight > 0 ? s.actualWeight + ' lb · ' : ''}goal ${esc(String(s.goalReps))}${s.tut ? ' · ' + s.tut + 's' : ''}</div>
-      ${later.length ? `<div class="text-sm mt-8">Sets in one go (splits the time):</div><div class="chips b2b" style="grid-template-columns:repeat(${later.length + 1},1fr);margin-bottom:4px">${[1, ...later.map((_, j) => j + 2)].map(n => `<button class="${n === 1 ? 'in' : ''}" data-g="${n}">${n}</button>`).join('')}</div>` : ''}
+      <div class="text-sm mt-8">Sets in one go (splits the time):</div><div class="chips b2b" style="grid-template-columns:repeat(${groupMax},1fr);margin-bottom:4px">${Array.from({ length: groupMax }, (_, j) => j + 1).map(n => `<button class="${n === 1 ? 'in' : ''}" data-g="${n}">${n}</button>`).join('')}</div>
       <div class="chips">${chips.map(n => `<button class="${n === lastReps ? 'in' : (!lastReps && n >= lo && n <= hi ? 'in' : '')}" ${n === lastReps ? 'style="background:var(--primary);color:#fff"' : ''} data-n="${n}">${n}</button>`).join('')}</div>
       ${lastReps ? `<div class="text-sm text-dim" style="margin-top:-6px;margin-bottom:10px">Last set: ${lastReps}</div>` : ''}
       <div class="row gap-8"><input type="number" inputmode="numeric" placeholder="Other" class="flex-1 other"><button class="btn btn-sm btn-success" style="width:auto">Save${dflt ? ' ' + dflt : ''}</button></div>
@@ -3481,7 +3494,7 @@ const Workout = {
       s.actualReps = val;
       if (group > 1) {
         // One continuous effort covering several sets: each gets an equal slice of the window.
-        const idx = [si, ...later.slice(0, group - 1)], t0 = s.startedAt, t1 = s.endedAt;
+        const idx = this.extendSets(ei, si, [si, ...later.slice(0, group - 1)], group), t0 = s.startedAt, t1 = s.endedAt;
         idx.forEach((k, j) => {
           const t = ex.sets[k];
           t.actualReps = val; t.actualWeight = s.actualWeight; t.done = true;
