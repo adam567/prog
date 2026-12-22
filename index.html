@@ -1620,7 +1620,7 @@ const Diet = {
   progressCard() {
     const rows = this.recent(7), have = rows.filter(r => r.e);
     const avg = k => have.length ? Math.round(have.reduce((s, r) => s + (+r.e[k] || 0), 0) / have.length) : '–';
-    const tr = rows.map(r => `<tr onclick="Food.open('${r.date}')" style="cursor:pointer"><td>${Schedule.fmt(r.date)}</td>${r.e ? `<td>${r.e.cal}</td><td>${r.e.p}</td><td>${r.e.c}</td><td>${r.e.f}</td>` : TimeOff.isOff(r.date) ? `<td colspan="4" class="text-dim">time off</td>` : `<td colspan="4" style="color:var(--danger)">not logged</td>`}</tr>`).join('');
+    const tr = rows.map(r => `<tr onclick="Food.open('${r.date}')" style="cursor:pointer"><td>${Schedule.fmt(r.date)}</td>${r.e ? `<td>${r.e.cal}</td><td>${r.e.p}</td><td>${r.e.c}</td><td>${r.e.f}</td>` : `<td colspan="4" style="color:var(--danger)">not logged</td>`}</tr>`).join('');
     return `<div class="card"><div class="row" style="align-items:center"><div class="card-title flex-1" style="margin:0">Food</div><button class="btn-xs btn-outline" onclick="Food.open()">Food log</button></div>
       <table class="wk-table mt-8"><tr class="text-dim"><td>Day</td><td>kcal</td><td>P</td><td>C</td><td>F</td></tr>${tr}
       <tr style="font-weight:700"><td>7-day avg</td><td>${avg('cal')}</td><td>${avg('p')}</td><td>${avg('c')}</td><td>${avg('f')}</td></tr></table>
@@ -1630,27 +1630,48 @@ const Diet = {
 
 const Checkin = {
   isOpen: false,
-  PHRASE: { weight: 'im scared of the scale', food: 'i ate like garbage' },
+  PHRASE: { weight: 'im scared of the scale', food: 'i ate like garbage', move: 'im on vacation from my body' },
+  MOVE_MIN: 10, // time off: at least 10 pushups or 10 air squats a day
   yesterday() { return addDays(localDate(), -1); },
   weighedToday() { return (((Store.get('profile', {}) || {}).bwLog) || []).some(e => e.date === localDate()); },
   skipped(what, date = localDate()) { return Diet.doc().skips.some(s => s.date === date && s.what === what); },
   skipsLately(what) { const from = addDays(localDate(), -13); return Diet.doc().skips.filter(s => s.what === what && s.date >= from).length; },
-  // What's still owed today (time off owes nothing).
+  // Did the time-off minimum on this date (10 pushups or 10 air squats).
+  moved(date) { const m = Pushups.on(date); return m.pushups >= this.MOVE_MIN || m.squats >= this.MOVE_MIN; },
+  // A time-off day that's short of the minimum: today first, else yesterday if it was skipped over.
+  moveDate() {
+    const today = localDate(), y = this.yesterday();
+    if (TimeOff.isOff(today) && !this.moved(today) && !this.skipped('move', today)) return today;
+    if (TimeOff.isOff(y) && !this.moved(y) && !this.skipped('move', y)) return y;
+    if (TimeOff.isOff(today) && !this.moved(today)) return today; // skipped: still owed (banner)
+    return null;
+  },
+  // What's still owed today. Time off: no weigh-in, but food is still logged
+  // and the daily movement minimum applies.
   owes() {
     return {
       weight: !this.weighedToday() && !TimeOff.isOff(localDate()),
-      food: !Diet.day(this.yesterday()) && !TimeOff.isOff(this.yesterday()),
+      food: !Diet.day(this.yesterday()),
+      move: this.moveDate(),
     };
   },
-  needs() { const o = this.owes(); return { weight: o.weight && !this.skipped('weight'), food: o.food && !this.skipped('food') }; },
+  needs() {
+    const o = this.owes();
+    return { weight: o.weight && !this.skipped('weight'), food: o.food && !this.skipped('food'), move: o.move && !this.skipped('move', o.move) ? o.move : null };
+  },
+  // "Daily check-in · 2 of 3", counted from what's owed when the gate opened.
+  stepText(what) { const s = this.steps || []; const i = s.indexOf(what); return `Daily check-in${s.length > 1 && i >= 0 ? ` · ${i + 1} of ${s.length}` : ''}`; },
   // Called on boot, whenever the app comes back to the screen, and after a sync.
   async maybeRun() {
     if (this.isOpen || Store.get('activeWorkout', null) || !Store.get('program', null) || Nav.current === 'workout' || Nav.current === 'setup') return;
     const n = this.needs();
-    if (!n.weight && !n.food) return;
+    if (!n.weight && !n.food && !n.move) return;
     this.isOpen = true;
+    this.steps = ['weight', 'move', 'food'].filter(k => n[k]);
     try {
       if (n.weight) await this.gate(el => this.weightForm(el));
+      // Today and, if it was missed, yesterday: each date at most once.
+      for (const seen = new Set(); this.needs().move && !seen.has(this.needs().move);) { const d = this.needs().move; seen.add(d); await this.gate(el => this.moveForm(el, d)); }
       if (this.needs().food && await this.gate(el => this.foodForm(el, this.yesterday(), false)) === 'log') {
         this.isOpen = false; Food.open(this.yesterday()); toast("Log yesterday. Leave this page without doing it and I'm back."); return;
       }
@@ -1688,7 +1709,7 @@ const Checkin = {
     const prev = [...Bodyweight.daily()].reverse().find(d => d.date < localDate());
     const ago = prev ? daysSince(prev.date) : null;
     el.innerHTML = `<div class="panel">
-      <div class="ci-step">Daily check-in · 1 of 2</div>
+      <div class="ci-step">${this.stepText('weight')}</div>
       <div class="ci-title">Get on the scale. Now.</div>
       <div class="text-dim mt-8">${prev ? `Last weigh-in: ${fmtLb(prev.lb)} lb on ${Schedule.fmt(prev.date)}${ago > 1 ? ` (<span style="color:var(--danger)">${ago} days ago</span>)` : ''}.` : 'No weigh-ins yet.'} Nothing else in this app happens until you do.</div>
       <div class="row gap-8 mt-16"><input type="number" inputmode="decimal" step="0.1" class="flex-1" style="font-size:1.6rem" placeholder="lb"><button class="btn btn-success save" style="width:auto;min-width:120px" disabled>Save</button></div>
@@ -1715,7 +1736,7 @@ const Checkin = {
     const cur = Diet.day(date);
     const f = (k, lbl, unit) => `<label class="ci-field"><span>${lbl}</span><input type="number" inputmode="numeric" data-k="${k}" placeholder="${unit}" value="${cur && cur[k] != null ? cur[k] : ''}"></label>`;
     el.innerHTML = `<div class="panel">
-      ${editing ? '' : `<div class="ci-step">Daily check-in · 2 of 2</div>`}
+      ${editing ? '' : `<div class="ci-step">${this.stepText('food')}</div>`}
       <div class="ci-title">${editing ? 'Food for' : "Yesterday's food"}</div>
       ${editing ? `<input type="date" class="ci-date mt-8" value="${date}" max="${localDate()}">` : `<div class="text-dim mt-8">${Schedule.fmt(date)}. Totals for the day, or log it food by food. All of it, including the stuff you'd rather forget.</div>`}
       <div class="ci-grid mt-16">${f('p', 'Protein', 'g')}${f('c', 'Carbs', 'g')}${f('f', 'Fat', 'g')}${f('cal', 'Calories', 'kcal')}</div>
@@ -1751,6 +1772,36 @@ const Checkin = {
     const first = el.querySelector('[data-k="p"]'); if (!editing) first.focus();
   },
 
+  // Time off: 10 pushups or 10 air squats, done right now (or yesterday's, logged late).
+  moveForm(el, date) {
+    el.dataset.what = 'move';
+    const today = date === localDate(), m = Pushups.on(date), N = this.MOVE_MIN;
+    const have = m.pushups || m.squats ? `So far ${today ? 'today' : 'that day'}: ${m.pushups} pushups, ${m.squats} air squats.` : '';
+    el.innerHTML = `<div class="panel">
+      <div class="ci-step">${this.stepText('move')}</div>
+      <div class="ci-title">${today ? 'Vacation day. Drop and give me ten.' : 'Yesterday was a vacation day. Did you do your ten?'}</div>
+      <div class="text-dim mt-8">${today ? 'Ten pushups or ten air squats. Right now, before anything else. No scale today; this is the deal instead.' : `${Schedule.fmt(date)}. Ten pushups or ten air squats. If you did them, log them. If you didn't, do them now and own it.`} ${have}</div>
+      <div class="ci-grid mt-16">
+        <button class="btn btn-success p">${N} pushups done</button>
+        <button class="btn btn-success s">${N} air squats done</button>
+      </div>
+      <div class="row gap-8 mt-8"><input type="number" inputmode="numeric" class="flex-1" placeholder="Other count"><button class="btn btn-sm btn-outline op" style="width:auto">Pushups</button><button class="btn btn-sm btn-outline os" style="width:auto">Squats</button></div>
+      <div class="text-sm mt-8 warn" style="min-height:1.2em;color:var(--warning)"></div>
+      <button class="ci-skip">I'm on vacation, leave me alone</button></div>`;
+    const warn = el.querySelector('.warn'), inp = el.querySelector('input');
+    const log = (kind, n) => {
+      n = parseInt(n); if (!(n > 0)) return;
+      Pushups.add(n, { kind, date, quiet: true });
+      if (this.moved(date)) { toast(`${n} ${kind === 'squat' ? 'air squats' : 'pushups'} logged. Was that so hard?`); el._close(true); }
+      else { const left = N - Pushups.on(date)[kind === 'squat' ? 'squats' : 'pushups']; warn.textContent = `Logged ${n}. ${left} more ${kind === 'squat' ? 'air squats' : 'pushups'} to make ten.`; inp.value = ''; }
+    };
+    this.tap(el, '.p', () => log('pushup', N));
+    this.tap(el, '.s', () => log('squat', N));
+    this.tap(el, '.op', () => log('pushup', inp.value));
+    this.tap(el, '.os', () => log('squat', inp.value));
+    this.tap(el, '.ci-skip', () => this.skipForm(el, 'move', () => this.moveForm(el, date), date));
+  },
+
   // He asked for this: skipping is possible, but slow, and it's rude about it.
   insult(what) {
     const n = this.skipsLately(what) + 1; // counting this one
@@ -1769,15 +1820,21 @@ const Checkin = {
     const jabs = what === 'weight'
       ? ["Not looking at the number doesn't change the number. It just makes you dumber about it.", "You'll get under 300 lb of barbell but a 20 lb bathroom scale has you hiding?", "Ostriches bury their heads in sand. You bury yours in a skip button."]
       : ["Calories you don't log still count. They're just the ones you're lying about.", "If yesterday was clean you'd have logged it already. We both know it.", "An engineer who won't measure. Incredible. Truly."];
+    const M = [
+      "Ten pushups. Ten. That's about twenty seconds. You've spent longer reading this.",
+      "Again? Vacation from work, fine. Vacation from having a body that moves is how you come home softer.",
+      `Skip #${n} in two weeks. Ten air squats while the coffee brews. That's the whole ask and you can't do it.`,
+    ];
+    if (what === 'move') return { lead: M[Math.min(n, 3) - 1], extra: "You don't even have to change clothes. Floor. Ten. Done." };
     const lead = (what === 'weight' ? W : F)[Math.min(n, 3) - 1];
     const extra = what === 'weight' && ago > 1 ? `Last weigh-in was ${ago} days ago.` : jabs[Math.floor(Math.random() * jabs.length)];
     return { lead, extra };
   },
-  skipForm(el, what, back) {
+  skipForm(el, what, back, date = localDate()) {
     const { lead, extra } = this.insult(what), phrase = this.PHRASE[what];
     let left = 3;
     el.innerHTML = `<div class="panel">
-      <div class="ci-title" style="color:var(--danger)">${what === 'weight' ? 'Dodging the scale.' : 'Dodging the log.'}</div>
+      <div class="ci-title" style="color:var(--danger)">${what === 'weight' ? 'Dodging the scale.' : what === 'move' ? 'Dodging ten pushups.' : 'Dodging the log.'}</div>
       <div class="mt-16" style="font-size:1.05rem">${esc(lead)}</div>
       <div class="text-dim mt-8">${esc(extra)}</div>
       <button class="btn btn-success mt-16 back">Fine. I'll do it.</button>
@@ -1793,8 +1850,8 @@ const Checkin = {
     this.tap(el, '.go', () => {
       if (go.disabled) return;
       clearInterval(tick);
-      const d = Diet.doc(); d.skips.push({ date: localDate(), what, at: Date.now() }); Diet.save(d);
-      toast(what === 'weight' ? "Coward. The scale will be here tomorrow. So will I." : "Skipped. The calories didn't skip you, though.");
+      const d = Diet.doc(); d.skips.push({ date, what, at: Date.now() }); Diet.save(d);
+      toast(what === 'weight' ? "Coward. The scale will be here tomorrow. So will I." : what === 'move' ? "Enjoy the couch. It's not going anywhere, and neither are you." : "Skipped. The calories didn't skip you, though.");
       el._close(false);
     });
   },
@@ -1802,16 +1859,17 @@ const Checkin = {
   // Red nag at the top of Home while today's check-in is skipped or unfinished.
   homeBanner() {
     if (Store.get('activeWorkout', null)) return '';
-    const { weight: w, food: f } = this.owes();
-    if (!w && !f) return '';
-    const what = [w ? 'no weigh-in today' : '', f ? "yesterday's food isn't logged" : ''].filter(Boolean).join(' and ');
-    const sk = (w && this.skipped('weight')) || (f && this.skipped('food'));
+    const { weight: w, food: f, move: mv } = this.owes();
+    if (!w && !f && !mv) return '';
+    const what = [w ? 'no weigh-in today' : '', mv ? `no ten pushups or air squats ${mv === localDate() ? 'today' : 'yesterday'}` : '', f ? "yesterday's food isn't logged" : ''].filter(Boolean).join(' and ');
+    const sk = (w && this.skipped('weight')) || (f && this.skipped('food')) || (mv && this.skipped('move', mv));
     return `<div class="card" style="border:2px solid var(--danger)">
       <div style="font-weight:700;color:var(--danger)">${sk ? 'You chickened out of your check-in.' : 'Check-in not done. Get on it.'}</div>
       <div class="text-sm mt-8">${what[0].toUpperCase() + what.slice(1)}.${sk ? " This stays here all day. Fix it and it goes away." : ''}</div>
-      <div class="row gap-8 mt-8">${w ? `<button class="btn btn-sm btn-danger" onclick="Bodyweight.prompt()">Weigh in</button>` : ''}${f ? `<button class="btn btn-sm btn-danger" onclick="Checkin.logYesterday()">Log yesterday</button>` : ''}</div></div>`;
+      <div class="row gap-8 mt-8">${w ? `<button class="btn btn-sm btn-danger" onclick="Bodyweight.prompt()">Weigh in</button>` : ''}${mv ? `<button class="btn btn-sm btn-danger" onclick="Checkin.moveNow()">Do ten</button>` : ''}${f ? `<button class="btn btn-sm btn-danger" onclick="Checkin.logYesterday()">Log yesterday</button>` : ''}</div></div>`;
   },
   logYesterday() { Food.open(this.yesterday()); },
+  async moveNow() { const d = this.owes().move; if (!d) return; this.steps = []; await this.sheet(el => this.moveForm(el, d)); Home.render(); },
 };
 
 // ===================== FOOD LOG =====================
@@ -2114,14 +2172,21 @@ const Food = {
 const Pushups = {
   CHOICES: [10, 15, 20, 25],
   list() { return Store.get('pushups', []); },
-  add(n) {
+  // kind 'squat' = air squats (the time-off minimum), kept in the same doc.
+  add(n, o = {}) {
     n = parseInt(n);
     if (!(n > 0)) return;
-    const l = this.list();
-    l.push({ at: Date.now(), date: localDate(), reps: n });
+    const l = this.list(), e = { at: Date.now(), date: o.date || localDate(), reps: n };
+    if (o.kind === 'squat') e.kind = 'squat';
+    l.push(e);
     Store.set('pushups', l);
-    Home.render();
-    toast(`+${n} pushups`, 'Undo', () => Pushups.undo());
+    if (Nav.current === 'home') Home.render();
+    if (!o.quiet) toast(`+${n} ${e.kind ? 'air squats' : 'pushups'}`, 'Undo', () => Pushups.undo());
+  },
+  // Totals for one date: pushups (logger + workout sets) and air squats.
+  on(date) {
+    const l = this.list().filter(x => x.date === date), sum = a => a.reduce((t, x) => t + (+x.reps || 0), 0);
+    return { pushups: sum(l.filter(x => !x.kind)) + sum(this.fromWorkouts().filter(x => x.date === date)), squats: sum(l.filter(x => x.kind === 'squat')) };
   },
   async other() { const n = await Ask.text('How many pushups?', '', { placeholder: 'e.g. 20', numeric: true, ok: 'Add' }); if (n != null && n.trim()) this.add(n); },
   undo() {
@@ -2143,7 +2208,7 @@ const Pushups = {
     return out;
   },
   stats() {
-    const today = localDate(), ws = weekStart(today), l = [...this.list(), ...this.fromWorkouts()];
+    const today = localDate(), ws = weekStart(today), l = [...this.list().filter(x => !x.kind), ...this.fromWorkouts()];
     const sum = a => a.reduce((t, x) => t + x.reps, 0);
     const t = l.filter(x => x.date === today), w = l.filter(x => x.date >= ws);
     return { today: sum(t), todaySets: t.length, week: sum(w), weekSets: w.length };
@@ -2154,6 +2219,7 @@ const Pushups = {
       <div class="row" style="align-items:baseline"><div class="card-title" style="flex:1;margin:0">Pushups</div>
         <span class="text-sm text-dim">Today <strong style="color:var(--text)">${st.today}</strong>${st.todaySets > 1 ? ` (${st.todaySets} sets)` : ''} · week <strong style="color:var(--text)">${st.week}</strong></span></div>
       <div class="row gap-8 mt-8" style="flex-wrap:wrap">${this.CHOICES.map(n => `<button class="band-btn" style="padding:8px 12px" onclick="Pushups.add(${n})">+${n}</button>`).join('')}<button class="band-btn" style="padding:8px 12px" onclick="Pushups.other()">Other</button></div>
+      ${TimeOff.isOff(localDate()) ? (() => { const m = this.on(localDate()); return `<div class="row gap-8 mt-8" style="align-items:center"><span class="text-sm text-dim" style="flex:1">Air squats today <strong style="color:var(--text)">${m.squats}</strong>${Checkin.moved(localDate()) ? ' · vacation minimum done' : ' · vacation minimum: 10 of either'}</span><button class="band-btn" style="padding:8px 12px" onclick="Pushups.add(10,{kind:'squat'})">+10 squats</button></div>`; })() : ''}
     </div>`;
   },
 };
