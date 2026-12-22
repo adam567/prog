@@ -115,6 +115,13 @@ input:focus,select:focus{outline:none;border-color:var(--primary)}
 #reps-sheet .chips.b2b button{padding:8px 0;font-size:1rem}
 #reps-sheet .chips.b2b button.in{background:var(--primary);color:#fff}
 #reps-sheet input{font-size:1.1rem;padding:10px}
+/* Food log: bigger, higher-contrast text (Adam found it hard to read). */
+#page-food,.food-big{font-size:1.15rem}
+#page-food .text-sm,.food-big .text-sm{font-size:1rem}
+#page-food .text-dim,.food-big .text-dim{color:#b4b4d0}
+#page-food .card-title{font-size:1.2rem}
+#page-food .btn-xs{font-size:.95rem;padding:6px 12px}
+#page-food .food-name{white-space:normal!important;overflow:visible!important}
 #page-workout{padding-bottom:90px}
 .amrap-badge{background:var(--warning);color:#000;padding:1px 6px;border-radius:4px;font-size:.65rem;font-weight:700;margin-left:4px}
 .skip-btn{font-size:.75rem;color:var(--dim);background:none;border:none;cursor:pointer;padding:4px 8px}
@@ -740,7 +747,7 @@ const Ask = {
       if (el) el.remove();
       el = document.createElement('div');
       el.id = 'reps-sheet';
-      el.innerHTML = `<div class="panel">${inner}</div>`;
+      el.innerHTML = `<div class="panel${Nav.current === 'food' ? ' food-big' : ''}">${inner}</div>`;
       const close = v => { el.remove(); resolve(v); };
       const tap = (sel, fn) => { const b = el.querySelector(sel); if (b) b.onpointerdown = e => { e.preventDefault(); swallowGhostClick(); fn(); }; };
       el.onclick = e => { if (e.target === el) close(null); };
@@ -1993,7 +2000,7 @@ const Food = {
       const mm = k => Math.round(me.reduce((s, e) => s + (+e[k] || 0), 0));
       html += `<div class="card"><div class="row" style="align-items:center"><div class="card-title flex-1" style="margin:0">${m}</div><span class="text-sm text-dim" style="margin-right:8px;text-align:right">${kc ? `${kc} kcal<br>P ${mm('p')} · C ${mm('c')} · F ${mm('f')}` : ''}</span><button class="btn-xs btn-outline" onclick="Food.add('${m}')">+ Add</button></div>${this.quick(m, me)}
         ${me.map(e => `<div class="row mt-8" style="align-items:center;cursor:pointer;border-top:1px solid var(--surface2);padding-top:6px" onclick="Food.editEntry('${e.id}')">
-          <div class="flex-1" style="min-width:0"><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(e.name)}</div>
+          <div class="flex-1" style="min-width:0"><div class="food-name" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(e.name)}</div>
           <div class="text-sm text-dim">${Foods.qtyLabel(e)} · P ${Math.round(e.p)} · C ${Math.round(e.c)} · F ${Math.round(e.f)}</div>
           ${e.flag ? `<div class="text-sm" style="color:var(--warning)">⚠ ${esc(e.flag)}</div>` : ''}</div>
           <div style="font-weight:700;margin-left:8px">${e.kcal}</div></div>`).join('')}
