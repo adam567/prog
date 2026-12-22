@@ -1601,10 +1601,12 @@ const E1rm = {
 // rest of that day (Home shows a red nag instead). Closing the app is no way
 // out: until you finish or skip, it comes back every time the app opens.
 // Not shown during a workout in progress. Planned time off (Progress > Time off)
-// excuses it: no weigh-in on an off day, no food log for an off day.
-// Synced doc 'diet' = { days: { 'YYYY-MM-DD': { p, c, f, cal, at } }, skips: [{ date, what, at }] }.
+// means no weigh-in that day; food is still owed, plus 10 pushups or air squats.
+// Every day missed since the check-in was last all clear gets asked about,
+// one by one (diet.clear = that date; capped at 31 days back).
+// Synced doc 'diet' = { days: { 'YYYY-MM-DD': { p, c, f, cal, at } }, skips: [{ date, what, at }], clear }.
 const Diet = {
-  doc() { const d = Store.get('diet', null) || {}; return { days: d.days || {}, skips: d.skips || [] }; },
+  doc() { const d = Store.get('diet', null) || {}; return { ...d, days: d.days || {}, skips: d.skips || [] }; },
   save(d) { Store.set('diet', d); },
   day(date) { return this.doc().days[date] || null; },
   setDay(date, e) { const d = this.doc(); d.days[date] = { ...e, at: Date.now() }; this.save(d); },
@@ -1638,26 +1640,40 @@ const Checkin = {
   skipsLately(what) { const from = addDays(localDate(), -13); return Diet.doc().skips.filter(s => s.what === what && s.date >= from).length; },
   // Did the time-off minimum on this date (10 pushups or 10 air squats).
   moved(date) { const m = Pushups.on(date); return m.pushups >= this.MOVE_MIN || m.squats >= this.MOVE_MIN; },
-  // A time-off day that's short of the minimum: today first, else yesterday if it was skipped over.
-  moveDate() {
-    const today = localDate(), y = this.yesterday();
-    if (TimeOff.isOff(today) && !this.moved(today) && !this.skipped('move', today)) return today;
-    if (TimeOff.isOff(y) && !this.moved(y) && !this.skipped('move', y)) return y;
-    if (TimeOff.isOff(today) && !this.moved(today)) return today; // skipped: still owed (banner)
-    return null;
+  // First day to ask about: the day the check-in was last all clear (that
+  // day's food wasn't eaten yet then), never later than yesterday, at most 31 days back.
+  since() {
+    const y = this.yesterday(), c = Diet.doc().clear, floor = addDays(localDate(), -31);
+    return !c ? y : c > y ? y : c < floor ? floor : c;
   },
-  // What's still owed today. Time off: no weigh-in, but food is still logged
-  // and the daily movement minimum applies.
+  dates(from, to) { const out = []; for (let d = from; d <= to; d = addDays(d, 1)) out.push(d); return out; },
+  // Every missed day, oldest first. Skipped days are still listed (the banner
+  // shows them); needs() leaves them out of the gate.
+  foodDays() { return this.dates(this.since(), this.yesterday()).filter(d => !Diet.day(d)); },
+  moveDays() { return this.dates(this.since(), localDate()).filter(d => TimeOff.isOff(d) && !this.moved(d)); },
+  // What's still owed. Time off: no weigh-in, but food is still logged and
+  // the daily movement minimum applies.
   owes() {
     return {
       weight: !this.weighedToday() && !TimeOff.isOff(localDate()),
-      food: !Diet.day(this.yesterday()),
-      move: this.moveDate(),
+      food: this.foodDays(),
+      move: this.moveDays(),
     };
   },
+  // What the gate still asks: the oldest missed day that wasn't skipped.
   needs() {
     const o = this.owes();
-    return { weight: o.weight && !this.skipped('weight'), food: o.food && !this.skipped('food'), move: o.move && !this.skipped('move', o.move) ? o.move : null };
+    return {
+      weight: o.weight && !this.skipped('weight'),
+      food: o.food.find(d => !this.skipped('food', d)) || null,
+      move: o.move.find(d => !this.skipped('move', d)) || null,
+    };
+  },
+  // Everything up to today is logged or skipped: remember today as the new start.
+  markClear() {
+    const n = this.needs(), d = Diet.doc(), today = localDate();
+    if (n.weight || n.food || n.move || d.clear === today) return;
+    d.clear = today; Diet.save(d);
   },
   // "Daily check-in · 2 of 3", counted from what's owed when the gate opened.
   stepText(what) { const s = this.steps || []; const i = s.indexOf(what); return `Daily check-in${s.length > 1 && i >= 0 ? ` · ${i + 1} of ${s.length}` : ''}`; },
@@ -1665,21 +1681,31 @@ const Checkin = {
   async maybeRun() {
     if (this.isOpen || Store.get('activeWorkout', null) || !Store.get('program', null) || Nav.current === 'workout' || Nav.current === 'setup') return;
     const n = this.needs();
-    if (!n.weight && !n.food && !n.move) return;
+    if (!n.weight && !n.food && !n.move) return this.markClear();
     this.isOpen = true;
-    this.steps = ['weight', 'move', 'food'].filter(k => n[k]);
+    const o = this.owes(), sk = (w, l) => l.filter(d => !this.skipped(w, d));
+    // One step per missed day: weigh-in, then each vacation day's ten, then each day's food.
+    this.steps = [...(n.weight ? ['weight'] : []), ...sk('move', o.move).map(d => 'move:' + d), ...sk('food', o.food).map(d => 'food:' + d)];
     try {
       if (n.weight) await this.gate(el => this.weightForm(el));
-      // Today and, if it was missed, yesterday: each date at most once.
+      // Each date at most once per run (logged, skipped or not, it moves on).
       for (const seen = new Set(); this.needs().move && !seen.has(this.needs().move);) { const d = this.needs().move; seen.add(d); await this.gate(el => this.moveForm(el, d)); }
-      if (this.needs().food && await this.gate(el => this.foodForm(el, this.yesterday(), false)) === 'log') {
-        this.isOpen = false; Food.open(this.yesterday()); toast("Log yesterday. Leave this page without doing it and I'm back."); return;
+      for (const seen = new Set(); this.needs().food && !seen.has(this.needs().food);) {
+        const d = this.needs().food; seen.add(d);
+        if (await this.gate(el => this.foodForm(el, d, false)) === 'log') {
+          this.isOpen = false; Food.open(d); toast(`Log ${d === this.yesterday() ? 'yesterday' : Schedule.fmt(d)}. Leave this page without doing it and I'm back.`); return;
+        }
       }
     } finally { this.isOpen = false; }
+    this.markClear();
     if (Nav.current === 'home') Home.render();
   },
   // A sync brought in a check-in done on another device: let go of the screen.
-  recheck() { const g = document.getElementById('checkin-gate'); if (g && g.dataset.what && !this.needs()[g.dataset.what]) g._close && g._close(true); },
+  recheck() {
+    const g = document.getElementById('checkin-gate'); if (!g || !g.dataset.what) return;
+    const v = this.needs()[g.dataset.what];
+    if (!v || (g.dataset.date && v !== g.dataset.date)) g._close && g._close(true);
+  },
 
   // Full-screen gate: tapping outside does nothing. Resolves when done or skipped.
   gate(build) {
@@ -1705,7 +1731,7 @@ const Checkin = {
   tap(el, sel, fn) { const b = el.querySelector(sel); if (b) b.onpointerdown = e => { e.preventDefault(); swallowGhostClick(); fn(); }; },
 
   weightForm(el) {
-    el.dataset.what = 'weight';
+    el.dataset.what = 'weight'; el.dataset.date = '';
     const prev = [...Bodyweight.daily()].reverse().find(d => d.date < localDate());
     const ago = prev ? daysSince(prev.date) : null;
     el.innerHTML = `<div class="panel">
@@ -1732,13 +1758,13 @@ const Checkin = {
 
   // date = the day the food was eaten. editing = opened from Progress (no skip, Cancel instead).
   foodForm(el, date, editing) {
-    el.dataset.what = editing ? '' : 'food';
+    el.dataset.what = editing ? '' : 'food'; el.dataset.date = date;
     const cur = Diet.day(date);
     const f = (k, lbl, unit) => `<label class="ci-field"><span>${lbl}</span><input type="number" inputmode="numeric" data-k="${k}" placeholder="${unit}" value="${cur && cur[k] != null ? cur[k] : ''}"></label>`;
     el.innerHTML = `<div class="panel">
-      ${editing ? '' : `<div class="ci-step">${this.stepText('food')}</div>`}
-      <div class="ci-title">${editing ? 'Food for' : "Yesterday's food"}</div>
-      ${editing ? `<input type="date" class="ci-date mt-8" value="${date}" max="${localDate()}">` : `<div class="text-dim mt-8">${Schedule.fmt(date)}. Totals for the day, or log it food by food. All of it, including the stuff you'd rather forget.</div>`}
+      ${editing ? '' : `<div class="ci-step">${this.stepText('food:' + date)}</div>`}
+      <div class="ci-title">${editing ? 'Food for' : date === this.yesterday() ? "Yesterday's food" : `Missed day: ${Schedule.fmt(date)}`}</div>
+      ${editing ? `<input type="date" class="ci-date mt-8" value="${date}" max="${localDate()}">` : `<div class="text-dim mt-8">${Schedule.fmt(date)}${date === this.yesterday() ? '' : `, ${daysSince(date)} days ago`}. Totals for the day, or log it food by food. All of it, including the stuff you'd rather forget.</div>`}
       <div class="ci-grid mt-16">${f('p', 'Protein', 'g')}${f('c', 'Carbs', 'g')}${f('f', 'Fat', 'g')}${f('cal', 'Calories', 'kcal')}</div>
       <div class="text-sm text-dim mt-8 sum" style="min-height:1.2em"></div>
       <button class="btn btn-success mt-16 save" disabled>Save totals</button>
@@ -1774,12 +1800,12 @@ const Checkin = {
 
   // Time off: 10 pushups or 10 air squats, done right now (or yesterday's, logged late).
   moveForm(el, date) {
-    el.dataset.what = 'move';
+    el.dataset.what = 'move'; el.dataset.date = date;
     const today = date === localDate(), m = Pushups.on(date), N = this.MOVE_MIN;
     const have = m.pushups || m.squats ? `So far ${today ? 'today' : 'that day'}: ${m.pushups} pushups, ${m.squats} air squats.` : '';
     el.innerHTML = `<div class="panel">
-      <div class="ci-step">${this.stepText('move')}</div>
-      <div class="ci-title">${today ? 'Vacation day. Drop and give me ten.' : 'Yesterday was a vacation day. Did you do your ten?'}</div>
+      <div class="ci-step">${this.stepText('move:' + date)}</div>
+      <div class="ci-title">${today ? 'Vacation day. Drop and give me ten.' : `${date === this.yesterday() ? 'Yesterday' : Schedule.fmt(date)} was a vacation day. Did you do your ten?`}</div>
       <div class="text-dim mt-8">${today ? 'Ten pushups or ten air squats. Right now, before anything else. No scale today; this is the deal instead.' : `${Schedule.fmt(date)}. Ten pushups or ten air squats. If you did them, log them. If you didn't, do them now and own it.`} ${have}</div>
       <div class="ci-grid mt-16">
         <button class="btn btn-success p">${N} pushups done</button>
@@ -1859,17 +1885,19 @@ const Checkin = {
   // Red nag at the top of Home while today's check-in is skipped or unfinished.
   homeBanner() {
     if (Store.get('activeWorkout', null)) return '';
-    const { weight: w, food: f, move: mv } = this.owes();
+    const o = this.owes(), w = o.weight, f = o.food.length ? o.food : null, mv = o.move.length ? o.move : null;
     if (!w && !f && !mv) return '';
-    const what = [w ? 'no weigh-in today' : '', mv ? `no ten pushups or air squats ${mv === localDate() ? 'today' : 'yesterday'}` : '', f ? "yesterday's food isn't logged" : ''].filter(Boolean).join(' and ');
-    const sk = (w && this.skipped('weight')) || (f && this.skipped('food')) || (mv && this.skipped('move', mv));
+    const day = d => d === localDate() ? 'today' : d === this.yesterday() ? 'yesterday' : Schedule.fmt(d);
+    const list = l => l.length > 3 ? `${l.length} days` : l.map(day).join(', ');
+    const what = [w ? 'no weigh-in today' : '', mv ? `no ten pushups or air squats: ${list(mv)}` : '', f ? `food not logged: ${list(f)}` : ''].filter(Boolean).join('; ');
+    const sk = (w && this.skipped('weight')) || (f && f.some(d => this.skipped('food', d))) || (mv && mv.some(d => this.skipped('move', d)));
     return `<div class="card" style="border:2px solid var(--danger)">
       <div style="font-weight:700;color:var(--danger)">${sk ? 'You chickened out of your check-in.' : 'Check-in not done. Get on it.'}</div>
       <div class="text-sm mt-8">${what[0].toUpperCase() + what.slice(1)}.${sk ? " This stays here all day. Fix it and it goes away." : ''}</div>
-      <div class="row gap-8 mt-8">${w ? `<button class="btn btn-sm btn-danger" onclick="Bodyweight.prompt()">Weigh in</button>` : ''}${mv ? `<button class="btn btn-sm btn-danger" onclick="Checkin.moveNow()">Do ten</button>` : ''}${f ? `<button class="btn btn-sm btn-danger" onclick="Checkin.logYesterday()">Log yesterday</button>` : ''}</div></div>`;
+      <div class="row gap-8 mt-8">${w ? `<button class="btn btn-sm btn-danger" onclick="Bodyweight.prompt()">Weigh in</button>` : ''}${mv ? `<button class="btn btn-sm btn-danger" onclick="Checkin.moveNow()">Do ten</button>` : ''}${f ? `<button class="btn btn-sm btn-danger" onclick="Checkin.logYesterday()">Log ${f[0] === this.yesterday() ? 'yesterday' : Schedule.fmt(f[0])}</button>` : ''}</div></div>`;
   },
-  logYesterday() { Food.open(this.yesterday()); },
-  async moveNow() { const d = this.owes().move; if (!d) return; this.steps = []; await this.sheet(el => this.moveForm(el, d)); Home.render(); },
+  logYesterday() { Food.open(this.owes().food[0] || this.yesterday()); },
+  async moveNow() { const d = this.owes().move[0]; if (!d) return; this.steps = []; await this.sheet(el => this.moveForm(el, d)); Home.render(); },
 };
 
 // ===================== FOOD LOG =====================
