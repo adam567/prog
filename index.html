@@ -1981,12 +1981,18 @@ const Food = {
     }
     Diet.save(d);
   },
+  // Over goal: the bar is the whole amount, split at the goal (goal part, then the overage),
+  // so 189 / 53 shows the overage as ~72% of the bar. Under: fills toward the goal.
   bar(label, val, goal, unit, invert) {
-    const pct = goal ? Math.min(100, val / goal * 100) : 0, over = val > goal;
-    const col = over ? (invert ? 'var(--success)' : 'var(--danger)') : (invert ? 'var(--warning)' : 'var(--primary)');
+    const over = goal > 0 && val > goal, pctOf = goal ? Math.round(val / goal * 100) : 0;
     const left = Math.round(goal - val);
-    return `<div class="mt-8"><div class="row text-sm" style="justify-content:space-between"><span>${label}</span><span><strong>${Math.round(val)}</strong> / ${goal}${unit} <span class="text-dim">· ${left >= 0 ? `${left} left` : `${-left} over`}</span></span></div>
-      <div style="height:8px;background:var(--surface2);border-radius:4px;margin-top:3px"><div style="height:8px;width:${pct}%;background:${col};border-radius:4px"></div></div></div>`;
+    const base = invert && !over ? 'var(--warning)' : 'var(--primary)';
+    const overCol = invert ? 'var(--success)' : 'var(--danger)';
+    const track = over
+      ? `<div style="display:flex;height:8px;border-radius:4px;overflow:hidden"><div style="width:${goal / val * 100}%;background:${base}"></div><div style="width:2px;background:var(--text)"></div><div style="flex:1;background:${overCol}"></div></div>`
+      : `<div style="height:8px;width:${goal ? Math.min(100, val / goal * 100) : 0}%;background:${base};border-radius:4px"></div>`;
+    return `<div class="mt-8"><div class="row text-sm" style="justify-content:space-between"><span>${label}</span><span><strong>${Math.round(val)}</strong> / ${goal}${unit} <span class="text-dim">· ${left >= 0 ? `${left} left` : `${-left} over`} (${pctOf}%)</span></span></div>
+      <div style="height:8px;background:var(--surface2);border-radius:4px;margin-top:3px">${track}</div></div>`;
   },
   render() {
     if (!this.date) this.date = localDate();
@@ -1998,7 +2004,7 @@ const Food = {
         <label class="flex-1 text-center" style="font-weight:700;position:relative">${label}<input type="date" value="${date}" max="${localDate()}" onchange="if(this.value){Food.date=this.value;Food.render()}" style="position:absolute;inset:0;opacity:0"></label>
         <button class="btn-xs btn-outline" onclick="Food.shift(1)" ${isToday ? 'disabled' : ''}>›</button></div>`;
     html += `<div class="card"><div class="row" style="align-items:baseline"><div class="flex-1"><span style="font-size:1.8rem;font-weight:800">${Math.round(t.cal)}</span> <span class="text-dim">kcal</span>
-        <div class="text-sm" style="${g.cal - t.cal < 0 ? 'color:var(--danger)' : 'color:var(--dim)'}">${Math.abs(Math.round(g.cal - t.cal))} ${g.cal - t.cal >= 0 ? 'left' : 'over'} of ${Math.round(g.cal)}</div></div><button class="btn-xs btn-outline" onclick="Food.editGoals()">Goals</button></div>
+        <div class="text-sm" style="${g.cal - t.cal < 0 ? 'color:var(--danger)' : 'color:var(--dim)'}">${Math.abs(Math.round(g.cal - t.cal))} ${g.cal - t.cal >= 0 ? 'left' : 'over'} · goal ${Math.round(g.cal)}</div></div><button class="btn-xs btn-outline" onclick="Food.editGoals()">Goals</button></div>
       ${this.bar('Calories', t.cal, g.cal, '')}${this.bar('Protein', t.p, g.p, ' g', true)}${this.bar('Carbs', t.c, g.c, ' g')}${this.bar('Fat', t.f, g.f, ' g')}
       ${day && !es.length ? `<div class="text-sm text-dim mt-8">Totals only for this day (entered at check-in). Adding foods replaces them.</div>` : ''}</div>`;
     this.MEALS.forEach(m => {
