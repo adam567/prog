@@ -1913,7 +1913,8 @@ const Checkin = {
 // Synced doc 'foods' = [{ id, name, brand, basis: 'g'|'u', unit, unitG, kcal, p, c, f, custom, uses, lastQty, lastN, fb }]
 //   fb = fiber g, stored but not shown (he decided he doesn't care about fiber).
 //   basis 'g': numbers are per 100 g; basis 'u': per 1 unit (piece/scoop/...).
-//   A basis 'g' food with unit + unitG (rice: cup = 158 g, egg = 50 g) can be entered in either.
+//   A food with unit + unitG (rice: cup = 158 g; a per-piece tortilla = 43 g) can be entered in either.
+//   Per-piece entries made in grams keep the grams in e.g (qty stays in pieces).
 //   uses/lastQty/lastN: how often and how much he logged it in MyFitnessPal (tools/mfp_import.py),
 //   so his usual foods sort first and prefill. The MFP diary days were not imported.
 // diet.days[date].entries = [{ id, meal, food, name, qty, n, basis, unit, kcal, p, c, f, flag }]
@@ -1932,10 +1933,14 @@ const Foods = {
     return o;
   },
   per(f) { return f.basis === 'u' ? `per ${f.unit || 'serving'}` : 'per 100 g'; },
+  // tortilla -> tortillas, patty -> patties; tbsp/oz/g stay as they are.
+  plural(u, n) {
+    if (n === 1 || /s$|^(oz|tsp|tbsp|g|ml|lb|rounded tsp)$/i.test(u)) return u;
+    return /[^aeiou]y$/i.test(u) ? u.slice(0, -1) + 'ies' : u + 's';
+  },
   qtyLabel(e) {
-    if (e.basis === 'u') return `${e.qty} ${e.unit || 'serving'}`;
-    const pl = e.n === 1 || /^(oz|tsp|tbsp|g|ml|lb|rounded tsp)$/i.test(e.unit) ? '' : 's';
-    return e.n ? `${e.n} ${e.unit}${pl} (${Math.round(e.qty)} g)` : `${Math.round(e.qty)} g`;
+    if (e.basis === 'u') return `${e.qty} ${this.plural(e.unit || 'serving', e.qty)}${e.g ? ` (${Math.round(e.g)} g)` : ''}`;
+    return e.n ? `${e.n} ${this.plural(e.unit, e.n)} (${Math.round(e.qty)} g)` : `${Math.round(e.qty)} g`;
   },
   // Use count and last amount per food: MyFitnessPal history, then every day logged here.
   usage() {
@@ -1943,7 +1948,7 @@ const Foods = {
     this.list().forEach(f => { if (f.uses) u[f.id] = { n: f.uses, last: null, qty: f.lastQty, un: f.lastN || null }; });
     Object.keys(days).sort().forEach(d => (days[d].entries || []).forEach(e => {
       const x = u[e.food] = u[e.food] || { n: 0, last: null, qty: null };
-      x.n++; x.last = d; x.qty = e.qty; x.un = e.n || null;
+      x.n++; x.last = d; x.qty = e.qty; x.un = e.n || null; x.g = e.g || null;
     }));
     return u;
   },
@@ -2108,13 +2113,16 @@ const Food = {
   amount(f, meal, entry) {
     const u = Foods.usage()[f.id], isU = f.basis === 'u';
     // Basis-g foods with a unit (rice in cups, eggs) toggle between grams and that unit.
-    const alt = !isU && f.unit && f.unitG > 0;
-    const last = entry || (u && u.qty ? { qty: u.qty, n: u.un } : null);
-    let inUnit = alt && (last ? !!last.n : true);
-    const def = last ? (inUnit ? last.n : last.qty) : isU ? 1 : inUnit ? 1 : 100;
+    // Per-piece foods with a gram weight (tortilla = 43 g) toggle the same way.
+    const alt = f.unitG > 0 && (isU || f.unit);
+    const pl = x => Foods.plural(x);
+    const last = entry || (u && u.qty ? { qty: u.qty, n: u.un, g: u.g } : null);
+    // inUnit = typing in the food's unit (pieces / cups); otherwise grams.
+    let inUnit = isU ? !(alt && last && last.g) : alt && (last ? !!last.n : true);
+    const def = last ? (isU ? (inUnit ? last.qty : last.g) : inUnit ? last.n : last.qty) : isU ? 1 : inUnit ? 1 : 100;
     Ask.open(`${Ask.head(f.name, `${Math.round(f.kcal)} kcal · P ${f.p} · C ${f.c} · F ${f.f} ${Foods.per(f)}`)}
-      <div class="row gap-8 mt-16" style="align-items:center"><input type="number" inputmode="decimal" class="flex-1 qty" value="${def}" style="font-size:1.6rem"><span class="text-dim ulab" style="min-width:60px">${isU ? esc(f.unit || 'serving') : 'grams'}</span></div>
-      ${alt ? `<div class="row gap-8 mt-8"><button class="band-btn ub" data-u="g" style="flex:1">grams</button><button class="band-btn ub" data-u="n" style="flex:1">${esc(f.unit)}s</button></div>
+      <div class="row gap-8 mt-16" style="align-items:center"><input type="number" inputmode="decimal" class="flex-1 qty" value="${def}" style="font-size:1.6rem"><span class="text-dim ulab" style="min-width:60px">${inUnit ? esc(pl(f.unit || 'serving')) : 'grams'}</span></div>
+      ${alt ? `<div class="row gap-8 mt-8"><button class="band-btn ub" data-u="g" style="flex:1">grams</button><button class="band-btn ub" data-u="n" style="flex:1">${esc(pl(f.unit))}</button></div>
         <div class="text-sm text-dim mt-8">1 ${esc(f.unit)} ≈ ${f.unitG} g</div>` : ''}
       <div class="text-center mt-16 sum" style="font-size:1.1rem"></div>
       <div class="row gap-8 mt-16">${this.MEALS.map(m => `<button class="band-btn meal ${m === meal ? 'active' : ''}" data-m="${m}" style="flex:1">${m}</button>`).join('')}</div>
@@ -2123,22 +2131,24 @@ const Food = {
       const qi = el.querySelector('.qty'), sum = el.querySelector('.sum');
       let m = meal;
       const raw = () => { const v = parseFloat(String(qi.value).replace(',', '.')); return v > 0 ? v : 0; };
-      const val = () => inUnit ? raw() * f.unitG : raw(); // always grams (or pieces for basis u)
-      const upd = () => { const v = val(), s = Foods.scale(f, v); sum.innerHTML = v ? `<strong>${s.kcal} kcal</strong> · P ${s.p} · C ${s.c} · F ${s.f}${inUnit ? ` · ${Math.round(v)} g` : ''}` : '<span class="text-dim">Enter an amount</span>'; };
+      // Always grams for basis g, always pieces for basis u.
+      const val = () => isU ? (inUnit ? raw() : raw() / f.unitG) : inUnit ? raw() * f.unitG : raw();
+      const grams = () => isU ? val() * f.unitG : val();
+      const upd = () => { const v = val(), s = Foods.scale(f, v); sum.innerHTML = v ? `<strong>${s.kcal} kcal</strong> · P ${s.p} · C ${s.c} · F ${s.f}${alt && inUnit ? ` · ${Math.round(grams())} g` : isU && !inUnit ? ` · ${Math.round(v * 100) / 100} ${esc(pl(f.unit))}` : ''}` : '<span class="text-dim">Enter an amount</span>'; };
       const setUnit = n => {
         if (n === inUnit) return;
         const r = raw(); inUnit = n;
         if (r) qi.value = n ? Math.round(r / f.unitG * 100) / 100 : Math.round(r * f.unitG);
-        el.querySelector('.ulab').textContent = n ? f.unit + 's' : 'grams';
+        el.querySelector('.ulab').textContent = n ? pl(f.unit) : 'grams';
         el.querySelectorAll('.ub').forEach(b => b.classList.toggle('active', (b.dataset.u === 'n') === n)); upd();
       };
-      if (alt) { el.querySelector('.ulab').textContent = inUnit ? f.unit + 's' : 'grams'; el.querySelectorAll('.ub').forEach(b => { b.classList.toggle('active', (b.dataset.u === 'n') === inUnit); b.onclick = () => setUnit(b.dataset.u === 'n'); }); }
+      if (alt) { el.querySelector('.ulab').textContent = inUnit ? pl(f.unit) : 'grams'; el.querySelectorAll('.ub').forEach(b => { b.classList.toggle('active', (b.dataset.u === 'n') === inUnit); b.onclick = () => setUnit(b.dataset.u === 'n'); }); }
       el.querySelectorAll('.meal').forEach(b => b.onclick = () => { m = b.dataset.m; el.querySelectorAll('.meal').forEach(x => x.classList.toggle('active', x === b)); });
       const ok = () => {
         const v = val(); if (!v) return;
-        const e = { id: entry ? entry.id : 'e' + Date.now().toString(36), meal: m, food: f.id, name: f.name, qty: Math.round(v * 10) / 10, basis: f.basis, ...Foods.scale(f, v) };
-        if (isU) e.unit = f.unit;
-        if (inUnit) { e.n = Math.round(raw() * 100) / 100; e.unit = f.unit; }
+        const e = { id: entry ? entry.id : 'e' + Date.now().toString(36), meal: m, food: f.id, name: f.name, qty: Math.round(v * (isU ? 100 : 10)) / (isU ? 100 : 10), basis: f.basis, ...Foods.scale(f, v) };
+        if (isU) { e.unit = f.unit; if (!inUnit) e.g = Math.round(raw() * 10) / 10; }
+        else if (inUnit) { e.n = Math.round(raw() * 100) / 100; e.unit = f.unit; }
         const es = this.entries().filter(x => !entry || x.id !== entry.id); es.push(e);
         this.setEntries(this.date, es); close(true); this.render(); Checkin.recheck();
       };
@@ -2163,12 +2173,13 @@ const Food = {
       <input type="text" class="br mt-8" placeholder="Brand (optional, shown in parentheses)" value="${esc(f.brand || '')}" style="width:100%">
       <div class="row gap-8 mt-8"><button class="band-btn bs ${f.basis !== 'u' ? 'active' : ''}" data-b="g" style="flex:1">Per 100 g</button><button class="band-btn bs ${f.basis === 'u' ? 'active' : ''}" data-b="u" style="flex:1">Per piece</button></div>
       <input type="text" class="un mt-8" placeholder="Piece name (e.g. tortilla, scoop)" value="${esc(f.basis === 'u' ? f.unit || '' : '')}" style="width:100%;${f.basis === 'u' ? '' : 'display:none'}">
+      <div class="row gap-8 mt-8 pw" style="align-items:center;${f.basis === 'u' ? '' : 'display:none'}"><span class="text-sm text-dim flex-1">One piece weighs (optional, lets you enter grams)</span><input type="number" inputmode="decimal" class="pg" placeholder="g" value="${f.basis === 'u' && f.unitG ? f.unitG : ''}" style="width:70px"><span class="text-sm text-dim">g</span></div>
       <div class="row gap-8 mt-8 alt" style="align-items:center;${f.basis === 'u' ? 'display:none' : ''}"><span class="text-sm text-dim">Also measure in</span><input type="text" class="au flex-1" placeholder="cup" value="${esc(f.basis !== 'u' && f.unitG ? f.unit || '' : '')}"><span class="text-sm text-dim">=</span><input type="number" inputmode="decimal" class="ag" placeholder="g" value="${f.basis !== 'u' && f.unitG ? f.unitG : ''}" style="width:70px"><span class="text-sm text-dim">g</span></div>
       <div class="ci-grid mt-8">${[['p', 'Protein g'], ['c', 'Carbs g'], ['f', 'Fat g'], ['kcal', 'Calories']].map(([k, l]) => `<label class="ci-field"><span>${l}</span><input type="number" inputmode="decimal" data-k="${k}" value="${f[k] != null ? f[k] : ''}"></label>`).join('')}</div>
       <div class="text-sm text-dim mt-8 hint">Calories fill in from the macros if left blank.</div>
       <button class="btn btn-success mt-16 ok">Save food</button>`, (el, close, tap) => {
       let b = f.basis === 'u' ? 'u' : 'g';
-      el.querySelectorAll('.bs').forEach(x => x.onclick = () => { b = x.dataset.b; el.querySelectorAll('.bs').forEach(y => y.classList.toggle('active', y === x)); el.querySelector('.un').style.display = b === 'u' ? '' : 'none'; el.querySelector('.alt').style.display = b === 'u' ? 'none' : ''; });
+      el.querySelectorAll('.bs').forEach(x => x.onclick = () => { b = x.dataset.b; el.querySelectorAll('.bs').forEach(y => y.classList.toggle('active', y === x)); el.querySelector('.un').style.display = el.querySelector('.pw').style.display = b === 'u' ? '' : 'none'; el.querySelector('.alt').style.display = b === 'u' ? 'none' : ''; });
       tap('.ok', () => {
         // House style: sentence case, details after commas, brand in parentheses at the end.
         let nm = el.querySelector('.nm').value.trim().replace(/\s+/g, ' ').replace(/\s+-\s+/g, ', ').replace(/\bw\/\s*/gi, 'with ');
@@ -2181,7 +2192,7 @@ const Food = {
         const out = { ...(food || {}), id: food ? food.id : 'u' + Date.now().toString(36), name: nm, brand: el.querySelector('.br').value.trim(), basis: b,
           kcal: n('kcal') ?? Diet.calc(p, c, fa), p, c, f: fa, custom: true };
         const au = el.querySelector('.au').value.trim(), ag = +el.querySelector('.ag').value;
-        if (b === 'u') { out.unit = el.querySelector('.un').value.trim() || 'serving'; delete out.unitG; }
+        if (b === 'u') { out.unit = el.querySelector('.un').value.trim() || 'serving'; const pg = +el.querySelector('.pg').value; if (pg > 0) out.unitG = pg; else delete out.unitG; }
         else if (au && ag > 0) { out.unit = au; out.unitG = ag; }
         else { delete out.unit; delete out.unitG; }
         Foods.upsert(out); close(true);
