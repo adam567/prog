@@ -1997,7 +1997,8 @@ const Food = {
       <div class="row gap-8 mb-8" style="align-items:center"><button class="btn-xs btn-outline" onclick="Food.shift(-1)">‹</button>
         <label class="flex-1 text-center" style="font-weight:700;position:relative">${label}<input type="date" value="${date}" max="${localDate()}" onchange="if(this.value){Food.date=this.value;Food.render()}" style="position:absolute;inset:0;opacity:0"></label>
         <button class="btn-xs btn-outline" onclick="Food.shift(1)" ${isToday ? 'disabled' : ''}>›</button></div>`;
-    html += `<div class="card"><div class="row" style="align-items:baseline"><div class="flex-1"><span style="font-size:1.8rem;font-weight:800;${g.cal - t.cal < 0 ? 'color:var(--danger)' : ''}">${Math.abs(Math.round(g.cal - t.cal))}</span> <span class="text-dim">kcal ${g.cal - t.cal >= 0 ? 'left' : 'over'}</span></div><button class="btn-xs btn-outline" onclick="Food.editGoals()">Goals</button></div>
+    html += `<div class="card"><div class="row" style="align-items:baseline"><div class="flex-1"><span style="font-size:1.8rem;font-weight:800">${Math.round(t.cal)}</span> <span class="text-dim">kcal</span>
+        <div class="text-sm" style="${g.cal - t.cal < 0 ? 'color:var(--danger)' : 'color:var(--dim)'}">${Math.abs(Math.round(g.cal - t.cal))} ${g.cal - t.cal >= 0 ? 'left' : 'over'} of ${Math.round(g.cal)}</div></div><button class="btn-xs btn-outline" onclick="Food.editGoals()">Goals</button></div>
       ${this.bar('Calories', t.cal, g.cal, '')}${this.bar('Protein', t.p, g.p, ' g', true)}${this.bar('Carbs', t.c, g.c, ' g')}${this.bar('Fat', t.f, g.f, ' g')}
       ${day && !es.length ? `<div class="text-sm text-dim mt-8">Totals only for this day (entered at check-in). Adding foods replaces them.</div>` : ''}</div>`;
     this.MEALS.forEach(m => {
