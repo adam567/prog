@@ -1656,8 +1656,10 @@ const Checkin = {
   dates(from, to) { const out = []; for (let d = from; d <= to; d = addDays(d, 1)) out.push(d); return out; },
   // Every missed day, oldest first. Skipped days are still listed (the banner
   // shows them); needs() leaves them out of the gate.
-  foodDays() { return this.dates(this.since(), this.yesterday()).filter(d => !Diet.day(d)); },
-  moveDays() { return this.dates(this.since(), localDate()).filter(d => TimeOff.isOff(d) && !this.moved(d)); },
+  // diet.excused = dates let off entirely (no ask, no Home banner), e.g. a vacation cut short.
+  excused(d) { return (Diet.doc().excused || []).includes(d); },
+  foodDays() { return this.dates(this.since(), this.yesterday()).filter(d => !Diet.day(d) && !this.excused(d)); },
+  moveDays() { return this.dates(this.since(), localDate()).filter(d => TimeOff.isOff(d) && !this.moved(d) && !this.excused(d)); },
   // What's still owed. Time off: no weigh-in, but food is still logged and
   // the daily movement minimum applies.
   owes() {
@@ -1800,7 +1802,7 @@ const Checkin = {
     this.tap(el, '.save', save);
     this.tap(el, '.cancel', () => el._close(false));
     this.tap(el, '.log', () => { el._close('log'); });
-    this.tap(el, '.ci-skip', () => this.skipForm(el, 'food', () => this.foodForm(el, date, false)));
+    this.tap(el, '.ci-skip', () => this.skipForm(el, 'food', () => this.foodForm(el, date, false), date));
     upd();
     const first = el.querySelector('[data-k="p"]'); if (!editing) first.focus();
   },
