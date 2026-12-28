@@ -1863,17 +1863,23 @@ const Checkin = {
     const extra = what === 'weight' && ago > 1 ? `Last weigh-in was ${ago} days ago.` : jabs[Math.floor(Math.random() * jabs.length)];
     return { lead, extra };
   },
+  // A move skip covers every vacation day still owed (one phrase, not one per
+  // day: typing it four times in a row felt like a loop). Food stays per day.
   skipForm(el, what, back, date = localDate()) {
     const { lead, extra } = this.insult(what), phrase = this.PHRASE[what];
+    const dates = what === 'move' ? [...new Set([date, ...this.owes().move.filter(d => !this.skipped('move', d))])].sort() : [date];
+    const fmt = d => d === localDate() ? 'today' : d === this.yesterday() ? 'yesterday' : Schedule.fmt(d);
+    const when = what === 'weight' ? '' : dates.length > 1 ? `${fmt(dates[0])} to ${fmt(dates[dates.length - 1])}, ${dates.length} days` : fmt(dates[0]);
     let left = 3;
     el.innerHTML = `<div class="panel">
       <div class="ci-title" style="color:var(--danger)">${what === 'weight' ? 'Dodging the scale.' : what === 'move' ? 'Dodging ten pushups.' : 'Dodging the log.'}</div>
+      ${when ? `<div class="text-dim mt-8">${esc(when[0].toUpperCase() + when.slice(1))}</div>` : ''}
       <div class="mt-16" style="font-size:1.05rem">${esc(lead)}</div>
       <div class="text-dim mt-8">${esc(extra)}</div>
       <button class="btn btn-success mt-16 back">Fine. I'll do it.</button>
       <div class="text-sm text-dim mt-16">Still bailing? Then say it. Type <strong style="color:var(--text)">${phrase}</strong></div>
       <input type="text" class="mt-8" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%">
-      <button class="btn btn-sm btn-outline mt-8 go" disabled>Skip (${left})</button></div>`;
+      <button class="btn btn-sm btn-outline mt-8 go" disabled>Skip (${left})</button>${dates.length > 1 ? `<div class="text-sm text-dim mt-8">Skips all ${dates.length} days at once.</div>` : ''}</div>`;
     const inp = el.querySelector('input'), go = el.querySelector('.go');
     const norm = s => s.toLowerCase().replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim();
     const upd = () => { go.disabled = left > 0 || norm(inp.value) !== phrase; go.textContent = left > 0 ? `Skip (${left})` : 'Skip'; };
@@ -1883,7 +1889,7 @@ const Checkin = {
     this.tap(el, '.go', () => {
       if (go.disabled) return;
       clearInterval(tick);
-      const d = Diet.doc(); d.skips.push({ date, what, at: Date.now() }); Diet.save(d);
+      const d = Diet.doc(), at = Date.now(); dates.forEach(x => d.skips.push({ date: x, what, at })); Diet.save(d);
       toast(what === 'weight' ? "Coward. The scale will be here tomorrow. So will I." : what === 'move' ? "Enjoy the couch. It's not going anywhere, and neither are you." : "Skipped. The calories didn't skip you, though.");
       el._close(false);
     });
