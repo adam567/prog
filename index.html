@@ -542,20 +542,14 @@ const BLOCKS = [
           { name: 'Box Jumps', inputType: 'reps_only', tag: '30″ box', reps: '5', sets: 3, rir: null, defaultWeight: 0 },
         ]
       },
-      { name: 'Upper Hypertrophy', label: 'B', main: [],
+      { name: 'Upper Hypertrophy', label: 'B',
+        // Cut to ~20 min of lifting on 2026-12-29 (Adam: the accessories weren't worth the time):
+        // light bench volume, then pull-ups and pushups as a superset, then cardio.
+        main: [{ lift: 'bench', pct: 0.65, reps: 10, sets: 3 }],
         acc: [
-          // Bench movements together: set the bench up once, then put it away.
-          // Bent row supersets with tricep extension (row's 2 sets, then triceps finish alone).
-          // DB curl supersets with KB swings (swings' 2 sets, then curls finish alone).
-          { name: 'DB Press (Flat/Incline)', reps: '6-8', sets: 2, rir: 3, defaultWeight: 55 },
-          { name: 'Seated Military Press', was: 'OHP / Military Press', reps: '5-7', sets: 2, rir: 3, defaultWeight: 95 },
-          { name: 'Bent Row', reps: '6-8', sets: 2, rir: 2, defaultWeight: 115, pair: 'Row+Tri' },
-          { name: 'Tricep Extension', reps: '6-8', sets: 5, rir: 1, defaultWeight: 25, pair: 'Row+Tri' },
-          { name: 'Front Squat', reps: '10', sets: 4, rir: 3, defaultWeight: 135 },
-          { name: 'Pullups', reps: '6-8', sets: 3, rir: 2, defaultWeight: 0 },
-          { name: 'Pushups', inputType: 'reps_only', reps: 'max', sets: 3, rir: 1, defaultWeight: 0 },
-          { name: 'DB Curl', reps: '6-8', sets: 5, rir: 1, defaultWeight: 35, pair: 'Curl+KB' },
-          { name: 'KB Swings (60 lb)', reps: '15-20', sets: 2, rir: null, defaultWeight: 60, pair: 'Curl+KB' },
+          { name: 'Pullups', reps: '6-8', sets: 3, rir: 2, defaultWeight: 0, pair: 'Pull+Push' },
+          { name: 'Pushups', inputType: 'reps_only', reps: 'max', sets: 3, rir: 1, defaultWeight: 0, pair: 'Pull+Push' },
+          { name: 'Cardio: incline treadmill or bike', inputType: 'timed', tag: 'own Strava activity', reps: '20 min', sets: 1, secs: 1200, rir: null, defaultWeight: 0 },
         ]
       },
       { name: 'Squat / Bench / Legs', label: 'C',
@@ -593,19 +587,14 @@ const BLOCKS = [
         ],
         acc: [{ name: 'Box Jumps', inputType: 'reps_only', tag: '30″ box', reps: '5', sets: 3, rir: null, defaultWeight: 0 }]
       },
-      { name: 'Upper Hypertrophy', label: 'B', main: [],
+      { name: 'Upper Hypertrophy', label: 'B',
+        // Cut to ~20 min of lifting on 2026-12-29 (Adam: the accessories weren't worth the time):
+        // light bench volume, then pull-ups and pushups as a superset, then cardio.
+        main: [{ lift: 'bench', pct: 0.65, reps: 10, sets: 3 }],
         acc: [
-          // Bench movements together: set the bench up once, then put it away.
-          // Bent row supersets with tricep extension (row's 2 sets, then triceps finish alone).
-          // DB curl supersets with KB swings (swings' 2 sets, then curls finish alone).
-          { name: 'DB Press (Flat/Incline)', reps: '6-8', sets: 2, rir: 3, defaultWeight: 55 },
-          { name: 'Seated Military Press', was: 'OHP / Military Press', reps: '5-7', sets: 2, rir: 3, defaultWeight: 95 },
-          { name: 'Bent Row', reps: '6-8', sets: 2, rir: 2, defaultWeight: 115, pair: 'Row+Tri' },
-          { name: 'Tricep Extension', reps: '6-8', sets: 5, rir: 1, defaultWeight: 25, pair: 'Row+Tri' },
-          { name: 'Pullups', reps: '6-8', sets: 3, rir: 2, defaultWeight: 0 },
-          { name: 'Pushups', inputType: 'reps_only', reps: 'max', sets: 3, rir: 1, defaultWeight: 0 },
-          { name: 'DB Curl', reps: '6-8', sets: 5, rir: 1, defaultWeight: 35, pair: 'Curl+KB' },
-          { name: 'KB Swings (60 lb)', reps: '15-20', sets: 2, rir: null, defaultWeight: 60, pair: 'Curl+KB' },
+          { name: 'Pullups', reps: '6-8', sets: 3, rir: 2, defaultWeight: 0, pair: 'Pull+Push' },
+          { name: 'Pushups', inputType: 'reps_only', reps: 'max', sets: 3, rir: 1, defaultWeight: 0, pair: 'Pull+Push' },
+          { name: 'Cardio: incline treadmill or bike', inputType: 'timed', tag: 'own Strava activity', reps: '20 min', sets: 1, secs: 1200, rir: null, defaultWeight: 0 },
         ]
       },
       { name: 'Squat / Bench / Legs', label: 'C',
@@ -643,19 +632,14 @@ const BLOCKS = [
         ],
         acc: []
       },
-      { name: 'Upper Hypertrophy', label: 'B', main: [],
+      { name: 'Upper Hypertrophy', label: 'B',
+        // Cut to ~20 min of lifting on 2026-12-29 (Adam: the accessories weren't worth the time):
+        // light bench volume, then pull-ups and pushups as a superset, then cardio.
+        main: [{ lift: 'bench', pct: 0.65, reps: 10, sets: 3 }],
         acc: [
-          // Bench movements together: set the bench up once, then put it away.
-          // Bent row supersets with tricep extension (row's 2 sets, then triceps finish alone).
-          // DB curl supersets with KB swings (swings' 2 sets, then curls finish alone).
-          { name: 'DB Press (Flat/Incline)', reps: '6-8', sets: 2, rir: 3, defaultWeight: 55 },
-          { name: 'Seated Military Press', was: 'OHP / Military Press', reps: '5-7', sets: 2, rir: 3, defaultWeight: 95 },
-          { name: 'Bent Row', reps: '6-8', sets: 2, rir: 2, defaultWeight: 115, pair: 'Row+Tri' },
-          { name: 'Tricep Extension', reps: '6-8', sets: 5, rir: 1, defaultWeight: 25, pair: 'Row+Tri' },
-          { name: 'Pullups', reps: '6-8', sets: 3, rir: 2, defaultWeight: 0 },
-          { name: 'Pushups', inputType: 'reps_only', reps: 'max', sets: 3, rir: 1, defaultWeight: 0 },
-          { name: 'DB Curl', reps: '6-8', sets: 5, rir: 1, defaultWeight: 35, pair: 'Curl+KB' },
-          { name: 'KB Swings (60 lb)', reps: '15-20', sets: 2, rir: null, defaultWeight: 60, pair: 'Curl+KB' },
+          { name: 'Pullups', reps: '6-8', sets: 3, rir: 2, defaultWeight: 0, pair: 'Pull+Push' },
+          { name: 'Pushups', inputType: 'reps_only', reps: 'max', sets: 3, rir: 1, defaultWeight: 0, pair: 'Pull+Push' },
+          { name: 'Cardio: incline treadmill or bike', inputType: 'timed', tag: 'own Strava activity', reps: '20 min', sets: 1, secs: 1200, rir: null, defaultWeight: 0 },
         ]
       },
       { name: 'Squat / Bench / Legs', label: 'C',
@@ -716,11 +700,11 @@ const BLOCKS = [
 ];
 
 // Kettlebell work (60 lb unless noted; the light bell is 40 lb) added to each training block, not the taper.
-// A: swing finisher for conditioning. B: carry for grip/trunk. C: goblet squat
+// A: swing finisher for conditioning. B: none (was a carry). C: goblet squat
 // volume. D: pushups (replaced KB clean & press).
 const KB_ADDONS = {
   A: [{ name: 'KB Swing (60 lb), EMOM', reps: '10', sets: 5, rir: null, defaultWeight: 60 }],
-  B: [{ name: 'KB Suitcase Carry (60 lb)', reps: '1 lap/side', sets: 3, rir: null, defaultWeight: 60 }],
+  B: [], // suitcase carry dropped 2026-12-29 with the Day B cut
   C: [{ name: 'KB Goblet Squat (60 lb)', reps: '10', sets: 2, rir: 3, defaultWeight: 60 }],
   D: [{ name: 'Pushups', inputType: 'reps_only', reps: 'max', sets: 3, rir: 1, defaultWeight: 0 }],
 };
@@ -2372,7 +2356,8 @@ const Planner = {
   },
 
   // Quick sets (light 20/10/10/10 finishers, ~20 s rests) cost less time than full sets.
-  accCost(a, S) { return a.sets * (a.quick ? 45 : S.acc); },
+  // a.secs: fixed time per set (Day B's 20-minute cardio piece).
+  accCost(a, S) { return a.sets * (a.secs || (a.quick ? 45 : S.acc)); },
 
   // Accessory weights carry over from the most recent workout that logged them
   // (or under the exercise's old name, `was`, after a rename).
