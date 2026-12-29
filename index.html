@@ -544,12 +544,12 @@ const BLOCKS = [
       },
       { name: 'Upper Hypertrophy', label: 'B',
         // Cut to ~20 min of lifting on 2026-12-29 (Adam: the accessories weren't worth the time):
-        // light bench volume, then pull-ups and pushups as a superset, then cardio.
+        // light bench volume, then pull-ups and pushups as a superset, then 30 min cardio (was 20).
         main: [{ lift: 'bench', pct: 0.65, reps: 10, sets: 3 }],
         acc: [
           { name: 'Pullups', reps: '6-8', sets: 3, rir: 2, defaultWeight: 0, pair: 'Pull+Push' },
           { name: 'Pushups', inputType: 'reps_only', reps: 'max', sets: 3, rir: 1, defaultWeight: 0, pair: 'Pull+Push' },
-          { name: 'Cardio: incline treadmill or bike', inputType: 'timed', tag: 'new Strava recording', reps: '20 min', sets: 1, secs: 1200, rir: null, defaultWeight: 0 },
+          { name: 'Cardio: incline treadmill or bike', inputType: 'timed', tag: 'new Strava recording', reps: '30 min', sets: 1, secs: 1800, rir: null, defaultWeight: 0 },
         ]
       },
       { name: 'Squat / Bench / Legs', label: 'C',
@@ -589,12 +589,12 @@ const BLOCKS = [
       },
       { name: 'Upper Hypertrophy', label: 'B',
         // Cut to ~20 min of lifting on 2026-12-29 (Adam: the accessories weren't worth the time):
-        // light bench volume, then pull-ups and pushups as a superset, then cardio.
+        // light bench volume, then pull-ups and pushups as a superset, then 30 min cardio (was 20).
         main: [{ lift: 'bench', pct: 0.65, reps: 10, sets: 3 }],
         acc: [
           { name: 'Pullups', reps: '6-8', sets: 3, rir: 2, defaultWeight: 0, pair: 'Pull+Push' },
           { name: 'Pushups', inputType: 'reps_only', reps: 'max', sets: 3, rir: 1, defaultWeight: 0, pair: 'Pull+Push' },
-          { name: 'Cardio: incline treadmill or bike', inputType: 'timed', tag: 'new Strava recording', reps: '20 min', sets: 1, secs: 1200, rir: null, defaultWeight: 0 },
+          { name: 'Cardio: incline treadmill or bike', inputType: 'timed', tag: 'new Strava recording', reps: '30 min', sets: 1, secs: 1800, rir: null, defaultWeight: 0 },
         ]
       },
       { name: 'Squat / Bench / Legs', label: 'C',
@@ -634,12 +634,12 @@ const BLOCKS = [
       },
       { name: 'Upper Hypertrophy', label: 'B',
         // Cut to ~20 min of lifting on 2026-12-29 (Adam: the accessories weren't worth the time):
-        // light bench volume, then pull-ups and pushups as a superset, then cardio.
+        // light bench volume, then pull-ups and pushups as a superset, then 30 min cardio (was 20).
         main: [{ lift: 'bench', pct: 0.65, reps: 10, sets: 3 }],
         acc: [
           { name: 'Pullups', reps: '6-8', sets: 3, rir: 2, defaultWeight: 0, pair: 'Pull+Push' },
           { name: 'Pushups', inputType: 'reps_only', reps: 'max', sets: 3, rir: 1, defaultWeight: 0, pair: 'Pull+Push' },
-          { name: 'Cardio: incline treadmill or bike', inputType: 'timed', tag: 'new Strava recording', reps: '20 min', sets: 1, secs: 1200, rir: null, defaultWeight: 0 },
+          { name: 'Cardio: incline treadmill or bike', inputType: 'timed', tag: 'new Strava recording', reps: '30 min', sets: 1, secs: 1800, rir: null, defaultWeight: 0 },
         ]
       },
       { name: 'Squat / Bench / Legs', label: 'C',
@@ -2357,7 +2357,7 @@ const Planner = {
   },
 
   // Quick sets (light 20/10/10/10 finishers, ~20 s rests) cost less time than full sets.
-  // a.secs: fixed time per set (Day B's 20-minute cardio piece).
+  // a.secs: fixed time per set (Day B's 30-minute cardio piece).
   accCost(a, S) { return a.sets * (a.secs || (a.quick ? 45 : S.acc)); },
 
   // Accessory weights carry over from the most recent workout that logged them
