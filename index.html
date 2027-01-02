@@ -946,6 +946,14 @@ function workoutRest(w) {
 }
 
 // ===================== TIMER =====================
+// Rest limit for the running workout: the Settings nudge, but at least 3 min on
+// an AMRAP test day (Adam, 2027-01-02: full rest before the rep-outs).
+function restLimit() {
+  const base = (Store.get('profile', {}) || {}).nudge || 120;
+  const d = typeof Workout !== 'undefined' ? Workout.data : null;
+  const amrap = d && (d.exercises || []).some(e => !e.cutForTime && (e.sets || []).some(x => x.isAmrap));
+  return amrap ? Math.max(base, 180) : base;
+}
 const Timer = {
   state: 'idle', // idle, working, resting
   seconds: 0,
@@ -982,7 +990,7 @@ const Timer = {
     this.periodStart = since || Date.now();
     this.seconds = Math.floor((Date.now() - this.periodStart) / 1000);
     // Resumed past the limit: don't buzz on return, wait for the next 30 s mark.
-    const lim = Store.get('profile', {}).nudge || 120;
+    const lim = restLimit();
     this.lastNudge = since && mode === 'resting' && this.seconds >= lim ? Math.floor((this.seconds - lim) / 30) : -1;
     this.save();
     this.updateUI();
@@ -994,7 +1002,7 @@ const Timer = {
       this.updateUI();
       if (this.seconds % 15 === 0 && typeof Workout !== 'undefined') Workout.updateClock();
       if (this.state === 'resting') {
-        const nudge = Store.get('profile', {}).nudge || 120;
+        const nudge = restLimit();
         if (this.seconds >= nudge && !(typeof Workout !== 'undefined' && (Workout.inChangeover() || Workout.inCountdown()))) {
           // Buzz at the limit, then every 30 s until the next set starts.
           const n = Math.floor((this.seconds - nudge) / 30);
@@ -1061,9 +1069,9 @@ const Timer = {
     const totalRest = rest.reduce((s, p) => s + p.duration, 0);
     const avgRest = rest.length ? Math.round(totalRest / rest.length) : 0;
     const maxRest = rest.length ? Math.max(...rest.map(p => p.duration)) : 0;
-    const restOver = rest.filter(p => p.duration > (Store.get('profile', {}).nudge || 120)).length;
+    const restOver = rest.filter(p => p.duration > restLimit()).length;
     const onTimePct = rest.length ? Math.round(100 * (rest.length - restOver) / rest.length) : null;
-    const out = { totalWork, totalRest, avgRest, maxRest, restPeriods: rest.length, workPeriods: work.length, restOver, onTimePct, limit: Store.get('profile', {}).nudge || 120 };
+    const out = { totalWork, totalRest, avgRest, maxRest, restPeriods: rest.length, workPeriods: work.length, restOver, onTimePct, limit: restLimit() };
     // Prefer rests measured from the sets themselves: they know which exercise
     // each set belongs to, so changeovers between exercises aren't scored.
     const bySets = typeof Workout !== 'undefined' && Workout.data ? restStats(Workout.data.exercises, out.limit, Workout.data.pauses) : null;
@@ -1074,7 +1082,7 @@ const Timer = {
     const bar = document.getElementById('timer-bar');
     const txt = document.getElementById('timer-text');
     const sub = document.getElementById('timer-sub');
-    const nudge = Store.get('profile', {}).nudge || 120;
+    const nudge = restLimit();
     bar.className = '';
     const summary = this.getSummary();
     // Include current period's live seconds in the running totals
@@ -2420,7 +2428,7 @@ const Planner = {
     const exs = this.applyPreviousWeights(plan.exercises);
     const amrapDay = exs.some(e => !e.cutForTime && e.sets.some(s => s.isAmrap));
     let html = `<div class="mt-8">`;
-    if (amrapDay) html += `<div class="text-sm mb-8" style="color:var(--warning)"><span class="badge badge-amber">AMRAP test day</span> Last working set of each main lift is a rep-out (AMRAP sets).</div>`;
+    if (amrapDay) html += `<div class="text-sm mb-8" style="color:var(--warning)"><span class="badge badge-amber">AMRAP test day</span> Last working set of each main lift is a rep-out (AMRAP sets). Rest timer is 3:00 today: take full rests.</div>`;
     exs.forEach((ex, ei) => {
       const mate = ex.pair ? exs.findIndex((x, i) => i !== ei && x.pair === ex.pair) : -1;
       html += `<div class="ex-card" style="border:1px solid var(--surface2);${mate >= 0 ? 'border-left:3px solid var(--accent);' : ''}${ex.cutForTime ? 'opacity:.55;' : ''}">
